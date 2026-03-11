@@ -152,7 +152,21 @@ export const useGameStore = defineStore('game', {
             this.updateServerPort()
             this.roomId = rId.trim().toUpperCase()
             this.myPlayerId = 'p_g_' + Math.random().toString(36).substring(2, 6)
-            await this.getGameState()
+            
+            // Verify room exists first
+            try {
+                const res = await $fetch<any>(`/api/game?roomId=${this.roomId}`)
+                if (res.status === 'NOT_FOUND') {
+                    alert("La salle n'existe pas. Vérifiez le code ou créez-en une !")
+                    this.roomId = ''
+                    return
+                }
+                this.players = res.state.players || []
+                this.pendingPlayers = res.state.pendingPlayers || []
+                this.hostId = res.state.hostId || ''
+            } catch (e) {
+                console.error("Join verify failed:", e)
+            }
             
             if (this.players.length + this.pendingPlayers.length >= 8) {
                 alert("Cette salle est pleine !")
@@ -521,11 +535,18 @@ export const useGameStore = defineStore('game', {
             try {
                 const s = {
                     players: JSON.parse(JSON.stringify(this.players)),
-                    currentPlayerIndex: this.currentPlayerIndex, board: JSON.parse(JSON.stringify(this.board)),
-                    gameStarted: this.gameStarted, lastDiceRoll: this.lastDiceRoll, message: this.message,
+                    currentPlayerIndex: this.currentPlayerIndex, 
+                    board: JSON.parse(JSON.stringify(this.board)),
+                    gameStarted: this.gameStarted, 
+                    lastDiceRoll: this.lastDiceRoll, 
+                    message: this.message,
                     logs: this.logs,
-                    currentCardText: this.currentCardText, hasRolled: this.hasRolled, doublesCount: this.doublesCount,
-                    auction: JSON.parse(JSON.stringify(this.auction))
+                    currentCardText: this.currentCardText, 
+                    hasRolled: this.hasRolled, 
+                    doublesCount: this.doublesCount,
+                    auction: JSON.parse(JSON.stringify(this.auction)),
+                    hostId: this.hostId,
+                    pendingPlayers: JSON.parse(JSON.stringify(this.pendingPlayers))
                 }
                 await $fetch('/api/game', { method: 'POST', body: { action: 'update', roomId: this.roomId, state: s } })
                 this.lastSync = Date.now()
@@ -546,18 +567,27 @@ export const useGameStore = defineStore('game', {
                     this.hasRolled = s.hasRolled ?? false
                     this.doublesCount = s.doublesCount ?? 0;
                     this.auction = s.auction || { initiatorId: '', offeredPropertyId: '', offers: [], status: 'idle' }
-                    this.hostId = s.hostId || ''
+                    
+                    // Critical: only update hostId if the provided one is valid and we don't have one, 
+                    // or if the server has a definitive one.
+                    if (s.hostId) this.hostId = s.hostId
+                    
                     this.pendingPlayers = s.pendingPlayers || []
                     
                     // Check if I was approved
                     if (this.isWaitingForApproval && this.players.some(p => p.id === this.myPlayerId)) {
                         this.isWaitingForApproval = false
                     }
-                    // Check if I was rejected (if I was in pending but no longer am, and not in players)
-                    else if (this.isWaitingForApproval && !this.pendingPlayers.some(p => p.id === this.myPlayerId) && !this.players.some(p => p.id === this.myPlayerId)) {
-                        this.isWaitingForApproval = false
-                        this.roomId = ''
-                        alert("Votre demande d'ajout a été refusée par l'hôte.")
+                    // Check if I was rejected (only if the room exists and I'm in neither list)
+                    else if (this.isWaitingForApproval && res.status === 'SUCCESS') {
+                        const inPlayers = this.players.some(p => p.id === this.myPlayerId)
+                        const inPending = this.pendingPlayers.some(p => p.id === this.myPlayerId)
+                        
+                        if (!inPlayers && !inPending) {
+                            this.isWaitingForApproval = false
+                            this.roomId = ''
+                            alert("Votre demande d'ajout a été refusée par l'hôte.")
+                        }
                     }
 
                     this.lastSync = Date.now()
