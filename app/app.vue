@@ -52,19 +52,13 @@ const triggerRoll = async () => {
     if (gameStore.isRolling || gameStore.hasRolled) return
     isAnimatingDice.value = true
     
-    // Fake dice spin animation
-    const diceInterval = setInterval(() => {
-        gameStore.lastDiceRoll = [
-            Math.floor(Math.random() * 6) + 1,
-            Math.floor(Math.random() * 6) + 1
-        ]
-    }, 50)
+    // The store now handles the generation of numbers immediately
+    // but waits 1.2s before moving, allowing our CSS animation to shine.
+    gameStore.rollDice()
 
-    setTimeout(async () => {
-        clearInterval(diceInterval)
+    setTimeout(() => {
         isAnimatingDice.value = false
-        await gameStore.rollDice()
-    }, 1000)
+    }, 1100)
 }
 
 // Step-by-step movement watcher
@@ -151,9 +145,21 @@ const handleQuit = () => {
     showQuitModal.value = true
 }
 
+const getInitials = (name: string) => {
+    if (!name) return '??'
+    const clean = name.trim().toUpperCase()
+    return clean.length >= 2 ? clean.substring(0, 2) : clean + clean
+}
+
 const confirmQuit = () => {
     showQuitModal.value = false
     gameStore.quitGame()
+}
+const getOwnerInitials = (tileIdx: number) => {
+    const tile = gameStore.board[tileIdx]
+    if (!tile || !tile.ownerId) return ''
+    const player = gameStore.players.find(p => p.id === tile.ownerId)
+    return player ? getInitials(player.name) : ''
 }
 </script>
 
@@ -231,7 +237,7 @@ const confirmQuit = () => {
                 <div class="players-vertical-list">
                     <div v-for="(p, idx) in gameStore.players" :key="p.id" 
                          class="player-card-luxe" :class="{ active: idx === gameStore.currentPlayerIndex }">
-                        <div class="p-card-avatar" :style="{ background: p.color }">{{ p.name[0] }}</div>
+                        <div class="p-card-avatar" :style="{ background: p.color }">{{ getInitials(p.name) }}</div>
                         <div class="p-card-info">
                             <div class="p-card-top">
                                 <span class="name">{{ p.name }}</span>
@@ -329,7 +335,7 @@ const confirmQuit = () => {
                                     <div v-for="(p, pIdx) in gameStore.players" :key="p.id">
                                         <div v-if="animatingPositions[pIdx] === index" 
                                              class="token-2d" :class="[`token-player-${pIdx}`]" :style="{ background: p.color }">
-                                            <span class="token-inner">{{ p.name[0] }}</span>
+                                            <span class="token-inner">{{ getInitials(p.name) }}</span>
                                         </div>
                                     </div>
                                 </div>
@@ -340,16 +346,24 @@ const confirmQuit = () => {
                                 <!-- Ownership Frame (New indicators outside tiles) -->
                                 <div class="ownership-frame">
                                     <div class="frame-edge edge-bottom">
-                                        <div v-for="i in [9,8,7,6,5,4,3,2,1]" :key="i" class="f-seg" :style="{ background: getOwnerColor(i) }"></div>
+                                        <div v-for="i in [9,8,7,6,5,4,3,2,1]" :key="i" class="f-seg" :class="{ 'is-owned': gameStore.board[i].ownerId }" :style="{ background: getOwnerColor(i) }">
+                                            <span class="f-initials">{{ getOwnerInitials(i) }}</span>
+                                        </div>
                                     </div>
                                     <div class="frame-edge edge-left">
-                                        <div v-for="i in [11,12,13,14,15,16,17,18,19]" :key="i" class="f-seg" :style="{ background: getOwnerColor(i) }"></div>
+                                        <div v-for="i in [19,18,17,16,15,14,13,12,11]" :key="i" class="f-seg" :class="{ 'is-owned': gameStore.board[i].ownerId }" :style="{ background: getOwnerColor(i) }">
+                                            <span class="f-initials">{{ getOwnerInitials(i) }}</span>
+                                        </div>
                                     </div>
                                     <div class="frame-edge edge-top">
-                                        <div v-for="i in [21,22,23,24,25,26,27,28,29]" :key="i" class="f-seg" :style="{ background: getOwnerColor(i) }"></div>
+                                        <div v-for="i in [21,22,23,24,25,26,27,28,29]" :key="i" class="f-seg" :class="{ 'is-owned': gameStore.board[i].ownerId }" :style="{ background: getOwnerColor(i) }">
+                                            <span class="f-initials">{{ getOwnerInitials(i) }}</span>
+                                        </div>
                                     </div>
                                     <div class="frame-edge edge-right">
-                                        <div v-for="i in [31,32,33,34,35,36,37,38,39]" :key="i" class="f-seg" :style="{ background: getOwnerColor(i) }"></div>
+                                        <div v-for="i in [31,32,33,34,35,36,37,38,39]" :key="i" class="f-seg" :class="{ 'is-owned': gameStore.board[i].ownerId }" :style="{ background: getOwnerColor(i) }">
+                                            <span class="f-initials">{{ getOwnerInitials(i) }}</span>
+                                        </div>
                                     </div>
                                 </div>
 
@@ -522,6 +536,10 @@ const confirmQuit = () => {
 .luxe-theme {
     background: #0f172a; color: #f8fafc; font-family: 'Outfit', sans-serif;
     height: 100vh; width: 100vw; overflow: hidden;
+    box-sizing: border-box;
+}
+.luxe-theme *, .luxe-theme *::before, .luxe-theme *::after {
+    box-sizing: border-box;
 }
 
 .glass-morphism {
@@ -611,7 +629,7 @@ const confirmQuit = () => {
     background: rgba(255,255,255,0.03); border: 1px solid transparent; transition: 0.3s cubic-bezier(0.4, 0, 0.2, 1);
 }
 .player-card-luxe.active { border-color: #fbbf24; background: rgba(251, 191, 36, 0.1); transform: translateX(5px); }
-.p-card-avatar { width: 38px; height: 38px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-weight: 950; font-size: 1.1rem; border: 2px solid white; box-shadow: 0 5px 10px rgba(0,0,0,0.4); }
+.p-card-avatar { width: 38px; height: 38px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-weight: 950; font-size: 1.1rem; border: 2px solid white; box-shadow: 0 5px 10px rgba(0,0,0,0.4); letter-spacing: 1px; }
 .p-card-top .name { font-weight: 800; font-size: 1rem; color: #f1f5f9; }
 .p-card-money { font-weight: 950; font-size: 1.1rem; color: #fbbf24; margin-top: 1px; }
 
@@ -671,7 +689,7 @@ const confirmQuit = () => {
     display: grid; 
     grid-template-columns: 1.5fr repeat(9, 1fr) 1.5fr; 
     grid-template-rows: 1.5fr repeat(9, 1fr) 1.5fr;
-    width: 100%; height: 100%; background: #ced4da; border: 8px solid #1e293b;
+    width: 100%; height: 100%; background: #ced4da; border: 1px solid #adb5bd;
     box-shadow: 0 40px 80px rgba(0,0,0,0.5); border-radius: 12px; overflow: hidden;
     position: relative;
     container-type: size;
@@ -690,23 +708,27 @@ const confirmQuit = () => {
 .tile-2d.mortgaged { background: #e9ecef !important; opacity: 0.8; }
 .tile-2d.mortgaged::after { content: 'HYPOTHÉQUÉ'; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 0.4rem; font-weight: 950; color: #ef4444; background: rgba(0,0,0,0.05); transform: rotate(-45deg); letter-spacing: 1px; }
 
-.tile-2d-color { z-index: 2; height: 28%; border-bottom: 2.5px solid #1e293b; display: flex; align-items: center; justify-content: center; position: relative; }
+.tile-2d-color { z-index: 2; height: 28%; border-bottom: none; display: flex; align-items: center; justify-content: center; position: relative; flex: none; }
 
 /* Edge Specific Uniformity */
 .tile-top { flex-direction: column-reverse; }
-.tile-top .tile-2d-color { border-bottom: none; border-top: 2.5px solid #1e293b; }
+.tile-top .tile-2d-color, .tile-top .tile-special-icon { border-bottom: none; border-top: none; }
+
 .tile-left { flex-direction: row-reverse; }
-.tile-left .tile-2d-color { height: 100%; width: 28%; border-bottom: none; border-left: 2.5px solid #1e293b; }
-.tile-left .tile-2d-content { padding: 2px 2px; justify-content: center; }
+.tile-left .tile-2d-color, .tile-left .tile-special-icon { height: 100%; width: 28%; border-bottom: none; border-left: none; flex: none; }
+.tile-left .tile-special-icon { font-size: 1.1rem; }
+.tile-left .tile-2d-content { padding: 0; justify-content: center; flex: 1; }
+
 .tile-right { flex-direction: row; }
-.tile-right .tile-2d-color { height: 100%; width: 28%; border-bottom: none; border-right: 2.5px solid #1e293b; }
-.tile-right .tile-2d-content { padding: 4px 8px; justify-content: center; }
+.tile-right .tile-2d-color, .tile-right .tile-special-icon { height: 100%; width: 28%; border-bottom: none; border-right: none; flex: none; }
+.tile-right .tile-special-icon { font-size: 1.1rem; }
+.tile-right .tile-2d-content { padding: 0; justify-content: center; flex: 1; }
 
 .house-container { display: flex; gap: 2px; font-size: 0.8rem; }
 
-.tile-special-icon { flex: 1.5; display: flex; align-items: center; justify-content: center; font-size: 1.6rem; position: relative; }
-.utility-container { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; padding: 5px; }
-.utility-logo { width: 80%; height: 80%; object-fit: contain; }
+.tile-special-icon { height: 28%; z-index: 2; border-bottom: none; display: flex; align-items: center; justify-content: center; font-size: 1.6rem; position: relative; flex: none; }
+.utility-container { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; padding: 2px; }
+.utility-logo { width: 90%; height: 90%; object-fit: contain; }
 
 .tile-2d-content { 
     flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; 
@@ -738,7 +760,7 @@ const confirmQuit = () => {
     display: flex; align-items: center; justify-content: center; 
     box-shadow: 0 3px 6px rgba(0,0,0,0.4); transition: all 0.5s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
-.token-inner { font-size: 0.75rem; font-weight: 950; color: white; text-shadow: 0 1px 2px rgba(0,0,0,0.5); }
+.token-inner { font-size: 0.75rem; font-weight: 950; color: white; text-shadow: 0 1px 2px rgba(0,0,0,0.5); letter-spacing: 1px; }
 
 .board-center { 
     grid-column: 2 / 11; grid-row: 2 / 11; background: #e9ecef; 
@@ -766,23 +788,17 @@ const confirmQuit = () => {
 .center-edition-tag { font-weight: 900; letter-spacing: 8px; color: #495057; font-size: 0.9rem; border-top: 3px solid #495057; display: inline-block; padding-top: 6px; text-transform: uppercase; transform: translate(2cqw, -12cqw) rotate(-45deg); }
 
 .ownership-frame { position: absolute; inset: 0; z-index: 5; pointer-events: none; }
-.frame-edge { position: absolute; display: flex; box-shadow: 0 0 15px rgba(0,0,0,0.15); }
-.edge-bottom { bottom: 0; left: 0; right: 0; height: 12px; }
-.edge-left { top: 0; bottom: 0; left: 0; width: 12px; flex-direction: column; }
-.edge-top { top: 0; left: 0; right: 0; height: 12px; }
-.edge-right { top: 0; bottom: 0; right: 0; width: 12px; flex-direction: column; }
+.frame-edge { position: absolute; display: flex; }
+.edge-bottom { bottom: 0; left: 0; right: 0; height: 12px; clip-path: polygon(0% 100%, 12px 0%, calc(100% - 12px) 0%, 100% 100%); }
+.edge-left { top: 0; bottom: 0; left: 0; width: 12px; flex-direction: column; clip-path: polygon(0% 0%, 100% 12px, 100% calc(100% - 12px), 0% 100%); }
+.edge-top { top: 0; left: 0; right: 0; height: 12px; clip-path: polygon(0% 0%, 100% 0%, calc(100% - 12px) 100%, 12px 100%); }
+.edge-right { top: 0; bottom: 0; right: 0; width: 12px; flex-direction: column; clip-path: polygon(100% 0%, 100% 100%, 0% calc(100% - 12px), 0% 12px); }
 
-.f-seg { flex: 1; transition: background 0.5s; position: relative; }
-/* Diagonal splits between different owners */
-.f-seg:not(:last-child)::after {
-    content: ''; position: absolute; background: #adb5bd; z-index: 2;
-}
-.edge-bottom .f-seg:not(:last-child)::after, .edge-top .f-seg:not(:last-child)::after {
-    right: -1px; top: 0; width: 2px; height: 100%; transform: skewX(-45deg);
-}
-.edge-left .f-seg:not(:last-child)::after, .edge-right .f-seg:not(:last-child)::after {
-    bottom: -1px; left: 0; height: 2px; width: 100%; transform: skewY(-45deg);
-}
+.f-seg { flex: 1; transition: all 0.5s; position: relative; opacity: 0; display: flex; align-items: center; justify-content: center; }
+.f-seg.is-owned { opacity: 1; box-shadow: 0 0 10px rgba(0,0,0,0.2); }
+.f-initials { font-size: 0.5rem; font-weight: 950; color: white; text-shadow: 0 1px 2px rgba(0,0,0,0.5); text-transform: uppercase; letter-spacing: 1px; }
+
+.edge-left .f-initials, .edge-right .f-initials { transform: rotate(90deg); }
 
 .dashboard-panel-new {
     width: 100%; background: #0f172a; border-top: 2px solid rgba(255,255,255,0.05);
@@ -1014,12 +1030,23 @@ const confirmQuit = () => {
         flex-direction: column;
         overflow-y: auto;
     }
+    .game-main-content {
+        order: 1;
+        flex: none;
+        height: auto;
+    }
+    .board-viewport {
+        min-height: 60vh;
+        height: auto;
+        padding: 10px;
+    }
     .side-panel-new {
+        order: 2;
         width: 100%;
         height: auto;
         border-right: none;
-        border-bottom: 2px solid rgba(255, 255, 255, 0.1);
-        padding: 15px;
+        border-top: 2px solid rgba(255, 255, 255, 0.1);
+        padding: 20px 15px;
     }
     .players-vertical-list {
         flex-direction: row;
@@ -1030,10 +1057,6 @@ const confirmQuit = () => {
     }
     .player-card-luxe {
         min-width: 180px;
-    }
-    .board-viewport {
-        min-height: 60vh;
-        padding: 10px;
     }
     .board-2d-container {
         max-height: none;
@@ -1067,7 +1090,14 @@ const confirmQuit = () => {
         border-radius: 6px;
     }
     .tile-special-icon {
-        font-size: 0.65rem;
+        font-size: 0.6rem;
+        overflow: hidden;
+    }
+    .tile-left .tile-special-icon, .tile-right .tile-special-icon {
+        font-size: 0.45rem;
+    }
+    .utility-container {
+        padding: 1px;
     }
     .t-name.single-word { font-size: clamp(0.12rem, 10cqi, 0.35rem); }
     .t-name.multi-word { font-size: clamp(0.1rem, 8cqi, 0.3rem); }

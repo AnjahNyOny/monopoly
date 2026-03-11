@@ -438,9 +438,9 @@ export const useGameStore = defineStore('game', {
         },
         async quitGame() {
             if (!this.roomId) return
-            
+
             this.logAction(`${this.currentPlayer.name} a quitté la partie`)
-            
+
             // Restore properties to bank
             this.board.forEach(tile => {
                 if (tile.ownerId === this.myPlayerId) {
@@ -449,13 +449,13 @@ export const useGameStore = defineStore('game', {
                     tile.isMortgaged = false
                 }
             })
-            
+
             // Find and remove self
             const myIdx = this.players.findIndex(p => p.id === this.myPlayerId)
             if (myIdx !== -1) {
                 const wasMyTurn = this.currentPlayerIndex === myIdx
                 this.players.splice(myIdx, 1)
-                
+
                 if (this.players.length > 0) {
                     if (wasMyTurn) {
                         this.currentPlayerIndex = this.currentPlayerIndex % this.players.length
@@ -467,7 +467,7 @@ export const useGameStore = defineStore('game', {
                     await this.syncGameState()
                 }
             }
-            
+
             // Clear local state
             this.roomId = ''
             this.myPlayerId = ''
