@@ -45,7 +45,12 @@ export const useGameStore = defineStore('game', {
             offeredPropertyId: '',
             offers: [] as { playerId: string, propertyId: string }[],
             status: 'idle' as 'idle' | 'offering' | 'bidding' | 'selecting'
-        } as AuctionState
+        } as AuctionState,
+        serverIp: '74.208.248.17', // IP par défaut du serveur
+        activeRooms: [] as { id: string, playerCount: number }[],
+        hostId: '',
+        pendingPlayers: [] as Player[],
+        isWaitingForApproval: false
     }),
 
     getters: {
@@ -59,6 +64,7 @@ export const useGameStore = defineStore('game', {
             const pos = player?.position || 0
             return (state.board[pos] as Tile) || (state.board[0] as Tile)
         },
+        isHost: (state) => state.myPlayerId === state.hostId,
         isMyTurn: (state) => {
             const p = state.players[state.currentPlayerIndex]
             return p ? p.id === state.myPlayerId : false
@@ -83,6 +89,7 @@ export const useGameStore = defineStore('game', {
         updateServerPort() {
             if (typeof window !== 'undefined') {
                 this.serverPort = window.location.port || '80'
+                this.serverIp = window.location.hostname
             }
         },
 
@@ -121,6 +128,7 @@ export const useGameStore = defineStore('game', {
             this.updateServerPort()
             this.roomId = rId.trim().toUpperCase()
             this.myPlayerId = 'p_h_' + Math.random().toString(36).substring(2, 6)
+            this.hostId = this.myPlayerId
             const colors = ['#e74c3c', '#3498db', '#2ecc71', '#f1c40f', '#9b59b6', '#e67e22', '#1abc9c', '#34495e']
             this.players = [{
                 id: this.myPlayerId,
@@ -133,6 +141,7 @@ export const useGameStore = defineStore('game', {
                 isInJail: false,
                 jailTurns: 0
             }]
+            this.pendingPlayers = []
             this.gameStarted = false
             this.logAction(`${name || 'Hôte'} a créé la salle ${this.roomId}`)
             this.saveSession()
@@ -144,13 +153,17 @@ export const useGameStore = defineStore('game', {
             this.roomId = rId.trim().toUpperCase()
             this.myPlayerId = 'p_g_' + Math.random().toString(36).substring(2, 6)
             await this.getGameState()
-            if (this.players.length === 0 || this.players.length >= 8) return
+            
+            if (this.players.length + this.pendingPlayers.length >= 8) {
+                alert("Cette salle est pleine !")
+                return
+            }
 
             const colors = ['#e74c3c', '#3498db', '#2ecc71', '#f1c40f', '#9b59b6', '#e67e22', '#1abc9c', '#34495e']
-            this.players.push({
+            this.pendingPlayers.push({
                 id: this.myPlayerId,
                 name: name || 'Invité',
-                color: colors[this.players.length % 8] || '#3498db',
+                color: colors[(this.players.length + this.pendingPlayers.length) % 8] || '#3498db',
                 position: 0,
                 money: 1500,
                 properties: [],
@@ -158,10 +171,45 @@ export const useGameStore = defineStore('game', {
                 isInJail: false,
                 jailTurns: 0
             })
-            this.gameStarted = true
-            this.logAction(`${name || 'Invité'} a rejoint la partie`)
+            this.isWaitingForApproval = true
+            this.logAction(`${name || 'Invité'} attend l'autorisation de rejoindre`)
             this.saveSession()
             await this.syncGameState()
+        },
+
+        async approvePlayer(pId: string) {
+            const idx = this.pendingPlayers.findIndex(p => p.id === pId)
+            if (idx === -1) return
+            
+            const player = this.pendingPlayers.splice(idx, 1)[0]
+            if (player) {
+                this.players.push(player)
+                this.logAction(`${player.name} a été autorisé à rejoindre`)
+                await this.syncGameState()
+            }
+        },
+
+        async rejectPlayer(pId: string) {
+            const idx = this.pendingPlayers.findIndex(p => p.id === pId)
+            if (idx === -1) return
+            
+            const player = this.pendingPlayers.splice(idx, 1)[0]
+            if (player) {
+                this.logAction(`${player.name} a été refusé`)
+                await this.syncGameState()
+            }
+        },
+
+        async listRooms() {
+            try {
+                this.updateServerPort()
+                const res = await $fetch<any>(`http://${this.serverIp}:${this.serverPort}/api/game`)
+                if (res.rooms) {
+                    this.activeRooms = res.rooms
+                }
+            } catch (e) {
+                console.error("Failed to list rooms:", e)
+            }
         },
 
         async rollDice() {
@@ -498,6 +546,20 @@ export const useGameStore = defineStore('game', {
                     this.hasRolled = s.hasRolled ?? false
                     this.doublesCount = s.doublesCount ?? 0;
                     this.auction = s.auction || { initiatorId: '', offeredPropertyId: '', offers: [], status: 'idle' }
+                    this.hostId = s.hostId || ''
+                    this.pendingPlayers = s.pendingPlayers || []
+                    
+                    // Check if I was approved
+                    if (this.isWaitingForApproval && this.players.some(p => p.id === this.myPlayerId)) {
+                        this.isWaitingForApproval = false
+                    }
+                    // Check if I was rejected (if I was in pending but no longer am, and not in players)
+                    else if (this.isWaitingForApproval && !this.pendingPlayers.some(p => p.id === this.myPlayerId) && !this.players.some(p => p.id === this.myPlayerId)) {
+                        this.isWaitingForApproval = false
+                        this.roomId = ''
+                        alert("Votre demande d'ajout a été refusée par l'hôte.")
+                    }
+
                     this.lastSync = Date.now()
                 }
                 this.updateServerPort()

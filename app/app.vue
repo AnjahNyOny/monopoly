@@ -35,13 +35,13 @@ watch(() => gameStore.currentCardText, async (newText) => {
 const animatingPositions = ref<number[]>([])
 const isTokenMoving = ref(false)
 const floatingNotes = ref<{id: number, text: string, color: string, x: number, y: number}[]>([])
-const centerEvent = ref<{text: string, icon: string, type: string} | null>(null)
+const centerEvent = ref<{text: string, icon: string, type: string, subText?: string} | null>(null)
 let noteId = 0
 
 const isMobileMenuOpen = ref(false)
 
-const triggerCenterEvent = (text: string, icon: string, type: string, duration = 2200) => {
-    centerEvent.value = { text, icon, type }
+const triggerCenterEvent = (text: string, icon: string, type: string, duration = 2800, subText?: string) => {
+    centerEvent.value = { text, icon, type, subText }
     setTimeout(() => {
         centerEvent.value = null
     }, duration)
@@ -143,13 +143,52 @@ watch(() => gameStore.logs[0], async (newLog) => {
     }
 
     // Pattern matching for center events
-    if (newLog.includes('DOUBLE !')) triggerCenterEvent('DOUBLE !', '🎲🎲', 'double')
-    else if (newLog.includes('achète')) triggerCenterEvent('VENDU !', '🏘️', 'buy')
-    else if (newLog.includes('verse')) triggerCenterEvent('LOYER PAYÉ', '💸', 'rent')
-    else if (newLog.includes('passe par DÉPART')) triggerCenterEvent('DÉPART', '💰', 'go')
-    else if (newLog.includes('va en prison')) triggerCenterEvent('EN PRISON', '👮', 'jail')
-    else if (newLog.includes('est en faillite')) triggerCenterEvent('FAILLITE !', '💀', 'bankrupt', 5000)
-    else if (newLog.includes('construit')) triggerCenterEvent('CONSTRUCTION', '🏗️', 'build')
+    if (newLog.includes('DOUBLE !')) {
+        triggerCenterEvent('DOUBLE !', '🎲🎲', 'double')
+    } else if (newLog.includes('achète')) {
+        // Ex: "Alex achète Gare du Nord pour 200 Ar"
+        const match = newLog.match(/(.*) achète (.*) pour (.*)/)
+        if (match) {
+            triggerCenterEvent('VENDU !', '🏘️', 'buy', 3000, `${match[1]} a acquis ${match[2]}`)
+            // Effect on buyer
+            const buyerIdx = gameStore.players.findIndex(p => p.name === match[1])
+            if (buyerIdx !== -1) {
+                gsap.to(`.token-player-${buyerIdx}`, { scale: 1.5, rotate: 360, duration: 0.6 })
+                triggerMoneyEffect(`-${match[3]}`, '#ef4444', `.token-player-${buyerIdx}`)
+            }
+        } else {
+            triggerCenterEvent('VENDU !', '🏘️', 'buy')
+        }
+    } else if (newLog.includes('verse')) {
+        // Ex: "Alex verse 50 Ar de loyer à Julien"
+        const match = newLog.match(/(.*) verse (.*) de loyer à (.*)/)
+        if (match) {
+            triggerCenterEvent('LOYER', '💸', 'rent', 3000, `${match[1]} ➔ ${match[3]} (${match[2]})`)
+            // Visual flow
+            const payerIdx = gameStore.players.findIndex(p => p.name === match[1])
+            const receiverIdx = gameStore.players.findIndex(p => p.name === match[3])
+            if (payerIdx !== -1) {
+                gsap.to(`.token-player-${payerIdx}`, { x: -10, yoyo: true, repeat: 3, duration: 0.1 })
+                triggerMoneyEffect(`-${match[2]}`, '#ef4444', `.token-player-${payerIdx}`)
+            }
+            if (receiverIdx !== -1) {
+                gsap.to(`.token-player-${receiverIdx}`, { scale: 1.3, duration: 0.3, yoyo: true, repeat: 1 })
+                triggerMoneyEffect(`+${match[2]}`, '#10b981', `.token-player-${receiverIdx}`)
+            }
+        } else {
+            triggerCenterEvent('LOYER PAYÉ', '💸', 'rent')
+        }
+    } else if (newLog.includes('passe par DÉPART')) {
+        const match = newLog.match(/(.*) passe par DÉPART/)
+        triggerCenterEvent('DÉPART', '💰', 'go', 2200, match ? `${match[1]} encaisse +200 Ar` : '')
+    } else if (newLog.includes('va en prison')) {
+        triggerCenterEvent('EN PRISON', '👮', 'jail')
+    } else if (newLog.includes('est en faillite')) {
+        const match = newLog.match(/💀 (.*) est en faillite/)
+        triggerCenterEvent('FAILLITE !', '💀', 'bankrupt', 5000, match ? `${match[1]} a tout perdu` : '')
+    } else if (newLog.includes('construit')) {
+        triggerCenterEvent('CONSTRUCTION', '🏗️', 'build')
+    }
 
     // Visual effects on tiles
     if (newLog.includes('passe par DÉPART')) {
@@ -178,6 +217,10 @@ const joinRoom = async () => {
     if (playerName.value && roomId.value) {
         await gameStore.joinGame(playerName.value, roomId.value)
     }
+}
+
+const generateRoomId = () => {
+    roomId.value = Math.random().toString(36).substring(2, 7).toUpperCase()
 }
 
 const forceSync = () => gameStore.getGameState()
@@ -289,6 +332,7 @@ watch(() => gameStore.players.map(p => p.position), async (newPos, oldPos) => {
 }, { deep: true })
 
 const isInitializing = ref(true)
+const listInterval = ref<any>(null)
 
 onMounted(async () => {
     // Attempt to restore session
@@ -300,13 +344,25 @@ onMounted(async () => {
     if (me) playerName.value = me.name
 
     isInitializing.value = false
-
     animatingPositions.value = gameStore.players.map(p => p.position)
-    setInterval(() => {
-        if (gameStore.roomId && !gameStore.isRolling && !isAnimatingDice.value) {
-            gameStore.getGameState()
+
+    // Initial rooms fetch
+    gameStore.listRooms()
+
+    // Sync loop: Get state if in room, otherwise fetch rooms list
+    listInterval.value = setInterval(() => {
+        if (gameStore.roomId) {
+            if (!gameStore.isRolling && !isAnimatingDice.value) {
+                gameStore.getGameState()
+            }
+        } else {
+            gameStore.listRooms()
         }
     }, 2000)
+})
+
+onUnmounted(() => {
+    if (listInterval.value) clearInterval(listInterval.value)
 })
 
 const getTileRent = (tile: any) => {
@@ -378,7 +434,10 @@ const getOwnerInitials = (tileIdx: number) => {
                         </div>
                         <div class="form-group">
                             <label>ID DE LA SALLE</label>
-                            <input v-model="roomId" placeholder="MADA-1" />
+                            <div class="input-with-action">
+                                <input v-model="roomId" placeholder="EX: MADA-1" />
+                                <button class="btn-mini-action" @click="generateRoomId" title="Générer un ID">🎲</button>
+                            </div>
                         </div>
                     </div>
 
@@ -387,17 +446,62 @@ const getOwnerInitials = (tileIdx: number) => {
                         <button class="btn-primary join" @click="joinRoom">REJOINDRE</button>
                     </div>
 
-                    <div v-if="gameStore.roomId" class="room-waiting">
-                        <div class="waiting-divider"><span>SALLE : {{ gameStore.roomId }}</span></div>
-                        <div class="waiting-players">
-                            <div v-for="p in gameStore.players" :key="p.id" class="p-wait-chip" :style="{ borderColor: p.color }">
-                                <span class="p-dot" :style="{ background: p.color }"></span>
-                                {{ p.name }}
+                    <!-- Active Rooms List -->
+                    <div v-if="gameStore.activeRooms.length > 0 && !gameStore.roomId" class="active-rooms-list">
+                        <div class="rooms-header">SALLES ACTIVES</div>
+                        <div class="rooms-scroll custom-scroll">
+                            <div v-for="room in gameStore.activeRooms" :key="room.id" 
+                                 class="room-item" @click="roomId = room.id; joinRoom()">
+                                <div class="room-id">#{{ room.id }}</div>
+                                <div class="room-players">
+                                    <span class="user-icon">👤</span> 
+                                    {{ room.playerCount }}/8
+                                </div>
                             </div>
                         </div>
-                        <button v-if="gameStore.players.length >= 2" class="btn-start pulse" @click="gameStore.gameStarted = true; gameStore.syncGameState()">
-                            DÉARRER LA PARTIE
-                        </button>
+                    </div>
+
+                    <div v-if="gameStore.roomId" class="room-waiting">
+                        <!-- Waiting for Guest -->
+                        <div v-if="gameStore.isWaitingForApproval" class="guest-waiting-state">
+                            <div class="waiting-spinner"></div>
+                            <h3>DEMANDE EN COURS...</h3>
+                            <p>L'hôte doit vous autoriser à rejoindre la salle <strong>#{{ gameStore.roomId }}</strong>.</p>
+                            <button class="btn-cancel-request" @click="gameStore.quitGame()">ANNULER</button>
+                        </div>
+
+                        <!-- Host View -->
+                        <div v-else>
+                            <div class="waiting-divider"><span>SALLE : {{ gameStore.roomId }}</span></div>
+                            
+                            <!-- Pending Requests Area -->
+                            <div v-if="gameStore.isHost && gameStore.pendingPlayers.length > 0" class="host-requests-box">
+                                <label>NOUVELLES DEMANDES ({{ gameStore.pendingPlayers.length }})</label>
+                                <div class="requests-list">
+                                    <div v-for="p in gameStore.pendingPlayers" :key="p.id" class="request-item">
+                                        <span class="req-name">{{ p.name }}</span>
+                                        <div class="req-btns">
+                                            <button class="btn-approve" @click="gameStore.approvePlayer(p.id)" title="Accepter">✅</button>
+                                            <button class="btn-reject" @click="gameStore.rejectPlayer(p.id)" title="Refuser">❌</button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="waiting-players">
+                                <div v-for="p in gameStore.players" :key="p.id" class="p-wait-chip" :style="{ borderColor: p.color }">
+                                    <span class="p-dot" :style="{ background: p.color }"></span>
+                                    <span class="p-name">{{ p.name }}</span>
+                                    <span v-if="p.id === gameStore.hostId" class="host-crown" title="Hôte">👑</span>
+                                </div>
+                            </div>
+                            <button v-if="gameStore.players.length >= 2 && gameStore.isHost" class="btn-start pulse" @click="gameStore.gameStarted = true; gameStore.syncGameState()">
+                                DÉMARRER LA PARTIE
+                            </button>
+                            <div v-else-if="!gameStore.isHost" class="guest-ready-info">
+                                Attente du lancement par l'hôte...
+                            </div>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -619,13 +723,16 @@ const getOwnerInitials = (tileIdx: number) => {
                                 
                                 <!-- Central Event Notification Overlay -->
                                 <transition name="event-pop">
-                                    <div v-if="centerEvent" class="center-event-node" :class="centerEvent.type">
-                                        <div class="event-glow"></div>
-                                        <div class="event-capsule">
-                                            <span class="e-icon">{{ centerEvent.icon }}</span>
-                                            <span class="e-text">{{ centerEvent.text }}</span>
+                                        <div v-if="centerEvent" class="center-event-node" :class="centerEvent.type">
+                                            <div class="event-glow"></div>
+                                            <div class="event-capsule">
+                                                <span class="e-icon">{{ centerEvent.icon }}</span>
+                                                <div class="e-stack">
+                                                    <span class="e-text">{{ centerEvent.text }}</span>
+                                                    <span v-if="centerEvent.subText" class="e-subtext">{{ centerEvent.subText }}</span>
+                                                </div>
+                                            </div>
                                         </div>
-                                    </div>
                                 </transition>
 
                                 <div class="center-inner">
@@ -1416,6 +1523,10 @@ const getOwnerInitials = (tileIdx: number) => {
 }
 .btn-quit-cancel:hover { background: rgba(255,255,255,0.1); color: white; }
 
+.e-stack { display: flex; flex-direction: column; align-items: flex-start; }
+.e-text { font-size: 1.4rem; font-weight: 950; letter-spacing: 2px; text-transform: uppercase; color: #fff; }
+.e-subtext { font-size: 0.8rem; font-weight: 700; color: rgba(255,255,255,0.7); letter-spacing: 1px; margin-top: -2px; }
+
 /* --- CENTER EVENT ANIMATIONS --- */
 .center-event-node {
     position: absolute;
@@ -1491,6 +1602,35 @@ const getOwnerInitials = (tileIdx: number) => {
 .burger-btn-lux.is-active span:nth-child(2) { opacity: 0; }
 .burger-btn-lux.is-active span:nth-child(3) { transform: translateY(-6px) rotate(-45deg); }
 
+/* Setup Input Actions */
+.input-with-action {
+    display: flex;
+    gap: 10px;
+    width: 100%;
+}
+
+.input-with-action input { flex: 1; }
+
+.btn-mini-action {
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    color: white;
+    width: 45px;
+    border-radius: 12px;
+    cursor: pointer;
+    font-size: 1.2rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.2s;
+}
+
+.btn-mini-action:hover {
+    background: rgba(251, 191, 36, 0.2);
+    border-color: #fbbf24;
+    transform: scale(1.05);
+}
+
 /* Animations */
 .nav-slide-enter-active, .nav-slide-leave-active { transition: opacity 0.3s ease; }
 .nav-slide-enter-from, .nav-slide-leave-to { opacity: 0; }
@@ -1505,6 +1645,97 @@ const getOwnerInitials = (tileIdx: number) => {
 /* Animations */
 .nav-slide-enter-active, .nav-slide-leave-active { transition: 0.4s cubic-bezier(0.4, 0, 0.2, 1); }
 .nav-slide-enter-from, .nav-slide-leave-to { transform: translateX(100%); opacity: 0; }
+
+/* Active Rooms Interaction */
+.active-rooms-list {
+    margin-top: 25px;
+    width: 100%;
+}
+
+.rooms-header {
+    font-size: 0.65rem;
+    font-weight: 950;
+    color: #64748b;
+    letter-spacing: 3px;
+    margin-bottom: 15px;
+    text-align: center;
+    opacity: 0.7;
+}
+
+.rooms-scroll {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-height: 160px;
+    overflow-y: auto;
+    padding-right: 8px;
+}
+
+.room-item {
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 14px;
+    padding: 12px 20px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    cursor: pointer;
+    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.room-item:hover {
+    background: rgba(251, 191, 36, 0.1);
+    border-color: rgba(251, 191, 36, 0.4);
+    transform: translateX(5px);
+}
+
+.room-id { color: #fff; font-weight: 900; font-size: 0.85rem; letter-spacing: 1px; }
+.room-players { 
+    color: #fbbf24; font-size: 0.75rem; font-weight: 900; 
+    display: flex; align-items: center; gap: 6px; 
+    background: rgba(251, 191, 36, 0.1);
+    padding: 4px 10px;
+    border-radius: 20px;
+}
+
+/* Approval UI Styles */
+.guest-waiting-state { text-align: center; padding: 20px 0; }
+.waiting-spinner {
+    width: 40px; height: 40px; border: 3px solid rgba(251, 191, 36, 0.1);
+    border-top-color: #fbbf24; border-radius: 50%; margin: 0 auto 20px;
+    animation: spin 1s linear infinite;
+}
+.guest-waiting-state h3 { font-size: 1.1rem; color: #fff; letter-spacing: 2px; margin-bottom: 10px; }
+.guest-waiting-state p { font-size: 0.9rem; color: #94a3b8; margin-bottom: 30px; }
+.btn-cancel-request { 
+    background: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.2); 
+    color: #f87171; padding: 10px 25px; border-radius: 12px; font-weight: 800; cursor: pointer;
+}
+
+.host-requests-box {
+    background: rgba(16, 185, 129, 0.05); border: 1px solid rgba(16, 185, 129, 0.15);
+    border-radius: 20px; padding: 15px; margin: 15px 0 25px;
+}
+.host-requests-box label { font-size: 0.6rem; font-weight: 950; color: #10b981; letter-spacing: 2px; }
+.requests-list { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
+.request-item {
+    background: rgba(15, 23, 42, 0.4); border-radius: 12px; padding: 10px 15px;
+    display: flex; align-items: center; justify-content: space-between;
+}
+.req-name { font-weight: 800; color: #fff; font-size: 0.9rem; }
+.req-btns { display: flex; gap: 8px; }
+.req-btns button { 
+    border: none; width: 32px; height: 32px; border-radius: 8px; 
+    cursor: pointer; display: flex; align-items: center; justify-content: center;
+    transition: 0.2s;
+}
+.btn-approve { background: rgba(16, 185, 129, 0.2); color: #fff; }
+.btn-approve:hover { background: #10b981; }
+.btn-reject { background: rgba(239, 68, 68, 0.2); color: #fff; }
+.btn-reject:hover { background: #ef4444; }
+
+.host-crown { margin-left: 8px; font-size: 0.8rem; }
+.guest-ready-info { margin-top: 20px; font-size: 0.8rem; color: #64748b; font-weight: 800; letter-spacing: 1px; }
 
 .event-glow {
     position: absolute;

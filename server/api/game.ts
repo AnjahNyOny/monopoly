@@ -10,7 +10,16 @@ export default defineEventHandler(async (event) => {
 
     // Récupération de l'état (GET)
     if (method === 'GET') {
-        if (!roomId) return { error: 'Room ID requis' }
+        // Si pas de roomId, on retourne la liste des salles actives
+        if (!roomId) {
+            const activeRooms = Object.entries(games).map(([id, state]: [string, any]) => ({
+                id,
+                playerCount: state.players?.length || 0,
+                updatedAt: state.updatedAt
+            })).filter(r => Date.now() - (r.updatedAt || 0) < 3600000) // Uniquement les salles actives depuis moins d'une heure
+            return { rooms: activeRooms }
+        }
+        
         const game = games[roomId]
         if (!game) return { state: null, status: 'NOT_FOUND' }
         return { state: game, status: 'SUCCESS' }
