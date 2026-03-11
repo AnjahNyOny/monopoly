@@ -645,22 +645,40 @@ const getOwnerColor = (tileIdx: number) => {
 .tile-top .tile-2d-color { border-bottom: none; border-top: 2.5px solid #1e293b; }
 .tile-left { flex-direction: row-reverse; }
 .tile-left .tile-2d-color { height: 100%; width: 28%; border-bottom: none; border-left: 2.5px solid #1e293b; }
-.tile-left .tile-2d-content { padding: 4px 8px; justify-content: center; }
+.tile-left .tile-2d-content { padding: 2px 2px; justify-content: center; }
 .tile-right { flex-direction: row; }
 .tile-right .tile-2d-color { height: 100%; width: 28%; border-bottom: none; border-right: 2.5px solid #1e293b; }
 .tile-right .tile-2d-content { padding: 4px 8px; justify-content: center; }
 
 .house-container { display: flex; gap: 2px; font-size: 0.8rem; }
 
-.tile-special-icon { flex: 1.5; display: flex; align-items: center; justify-content: center; font-size: 1.6rem; padding-top: 10px; position: relative; }
+.tile-special-icon { flex: 1.5; display: flex; align-items: center; justify-content: center; font-size: 1.6rem; position: relative; }
 .utility-container { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; padding: 5px; }
 .utility-logo { width: 80%; height: 80%; object-fit: contain; }
 
-.tile-2d-content { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 1px 3px; text-align: center; min-width: 0; min-height: 0; overflow: hidden; }
-.t-name { color: #1e293b; text-transform: uppercase; line-height: 1; width: 100%; display: block; }
-.t-name.single-word { font-size: 0.38rem; font-weight: 700; white-space: nowrap; letter-spacing: 0.1px; }
-.t-name.multi-word { font-size: 0.44rem; font-weight: 600; white-space: normal; word-break: break-word; overflow: hidden; max-height: 1.1rem; }
-.t-price { font-size: 0.44rem; font-weight: 600; color: #495057; margin-top: 1px; }
+.tile-2d-content { 
+    flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; 
+    padding: 2px; text-align: center; min-width: 0; min-height: 0; overflow: hidden;
+    container-type: inline-size;
+}
+.t-name { 
+    color: #1e293b; text-transform: uppercase; line-height: 1.1; 
+    width: 98%; text-align: center; 
+    overflow: visible;
+    margin: 0 auto;
+}
+.t-name.single-word { 
+    font-size: clamp(0.2rem, 10cqi, 0.45rem); 
+    font-weight: 800; 
+    white-space: nowrap;
+}
+.t-name.multi-word { 
+    font-size: clamp(0.18rem, 8.5cqi, 0.4rem); 
+    font-weight: 700; 
+    white-space: normal;
+    word-break: break-word;
+}
+.t-price { font-size: clamp(0.15rem, 7.5cqi, 0.35rem); font-weight: 700; color: #495057; margin-top: 1px; }
 
 .t-tokens { position: absolute; inset: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px; z-index: 50; pointer-events: none; padding: 2px; }
 .token-2d { 
@@ -896,5 +914,155 @@ const getOwnerColor = (tileIdx: number) => {
 .center-brand-logo { display: flex; align-items: center; justify-content: center; gap: 15px; }
 .flag-inline-logo { width: 50px; height: 35px; border-radius: 4px; box-shadow: 0 5px 15px rgba(0,0,0,0.3); border: 2px solid white; transition: 0.3s; }
 .center-brand-logo:hover .flag-inline-logo { transform: scale(1.1) rotate(5deg); }
+
+/* --- RESPONSIVE MEDIA QUERIES --- */
+
+/* TABLET (up to 1024px) */
+@media (max-width: 1024px) {
+    .game-interface-new {
+        flex-direction: column;
+        overflow-y: auto;
+    }
+    .side-panel-new {
+        width: 100%;
+        height: auto;
+        border-right: none;
+        border-bottom: 2px solid rgba(255, 255, 255, 0.1);
+        padding: 15px;
+    }
+    .players-vertical-list {
+        flex-direction: row;
+        overflow-x: auto;
+        overflow-y: hidden;
+        max-height: none;
+        padding-bottom: 10px;
+    }
+    .player-card-luxe {
+        min-width: 180px;
+    }
+    .board-viewport {
+        min-height: 60vh;
+        padding: 10px;
+    }
+    .board-2d-container {
+        max-height: none;
+        width: 100%;
+        max-width: 800px;
+        margin: 0 auto;
+    }
+    .dash-left {
+        gap: 20px;
+        flex-wrap: wrap;
+    }
+    .dashboard-panel-new {
+        padding: 12px 20px;
+    }
+}
+
+/* MOBILE (up to 768px) */
+@media (max-width: 768px) {
+    .setup-dialog {
+        width: 95%;
+        padding: 20px;
+        border-radius: 15px;
+    }
+    .setup-brand h1 { font-size: 1.4rem; }
+    .form-group input { padding: 12px 15px; font-size: 0.9rem; }
+    .btn-primary { padding: 12px; font-size: 0.85rem; }
+    .btn-start { padding: 12px; font-size: 0.9rem; }
+    
+    .board-2d {
+        border-width: 2px;
+        border-radius: 6px;
+    }
+    .tile-special-icon {
+        font-size: 0.65rem;
+    }
+    .t-name.single-word { font-size: clamp(0.12rem, 10cqi, 0.35rem); }
+    .t-name.multi-word { font-size: clamp(0.1rem, 8cqi, 0.3rem); }
+    .t-price { font-size: clamp(0.1rem, 7cqi, 0.3rem); margin-top: 0; }
+    .token-2d {
+        width: 12px;
+        height: 12px;
+        border-width: 1px;
+    }
+    .token-inner { font-size: 0.35rem; }
+    .house-container { font-size: 0.35rem; gap: 1px; }
+
+    .center-brand-logo { font-size: clamp(0.7rem, 3vw, 1.2rem); gap: 4px; }
+    .flag-inline-logo { width: 20px; height: 14px; border-width: 1px; }
+    .center-edition-tag { font-size: 0.45rem; padding-top: 2px; border-top-width: 1px; letter-spacing: 4px; }
+    
+    .dice-physics-container { 
+        gap: 6px; 
+        transform: translate(-12cqw, -8cqw) rotate(-45deg); 
+    }
+    .die-cube, .cube-face { width: 20px; height: 20px; border-width: 1px; border-radius: 4px; }
+    .front { transform: rotateY(0deg) translateZ(10px); }
+    .back { transform: rotateY(180deg) translateZ(10px); }
+    .right { transform: rotateY(90deg) translateZ(10px); }
+    .left { transform: rotateY(-90deg) translateZ(10px); }
+    .top { transform: rotateX(90deg) translateZ(10px); }
+    .bottom { transform: rotateX(-90deg) translateZ(10px); }
+    .pips { width: 14px; height: 14px; }
+    .pip { width: 3px; height: 3px; }
+
+    .dashboard-panel-new { padding: 8px 12px; min-height: 60px; }
+    .dashboard-content-new {
+        flex-direction: column;
+        gap: 8px;
+        align-items: flex-start;
+    }
+    .dash-left {
+        width: 100%;
+        justify-content: space-between;
+        gap: 8px;
+    }
+    .btn-dashboard-mini {
+        padding: 6px 8px;
+        font-size: 0.65rem;
+        border-radius: 8px;
+    }
+    .buy-controls {
+        gap: 8px;
+    }
+    .buy-text h3 { font-size: 0.85rem; margin-top: 2px; }
+    .buy-text small { font-size: 0.5rem; letter-spacing: 0.5px; }
+    .stat-group .val { font-size: 1.2rem; }
+    .stat-group label { font-size: 0.6rem; margin-bottom: 4px; }
+    
+    .game-card-modal, .title-deed-card {
+        width: 95%;
+        max-width: 280px;
+        padding: 15px;
+    }
+    .card-body p { font-size: 0.85rem; margin: 10px 0; }
+    .deed-header { padding: 15px; }
+    .deed-header h2 { font-size: 1rem; }
+    .deed-header small { font-size: 0.55rem; }
+    .deed-content {
+        padding: 12px;
+        font-size: clamp(0.65rem, 2.5cqw, 0.75rem);
+        max-height: 200px; /* Adjust as needed for smaller screens */
+        overflow-y: auto;
+    }
+    .rent-line { font-size: clamp(0.65rem, 2.5cqw, 0.75rem); }
+    .rent-line.main { font-size: clamp(0.75rem, 3cqw, 0.85rem); }
+    .btn-manage { padding: 10px; font-size: 0.7rem; }
+    .btn-close-deed { padding: 12px; font-size: 0.75rem; }
+}
+
+/* SMALL MOBILE (up to 480px) */
+@media (max-width: 480px) {
+    .board-viewport { padding: 2px; }
+    .player-card-luxe { min-width: 110px; padding: 4px 6px; gap: 6px; border-radius: 10px; }
+    .p-card-avatar { width: 22px; height: 22px; font-size: 0.7rem; border-width: 1px; border-radius: 6px; }
+    .p-card-top .name { font-size: 0.65rem; }
+    .p-card-money { font-size: 0.75rem; }
+    .dash-left { flex-direction: column; align-items: stretch; }
+    .buy-controls { flex-direction: column; align-items: stretch; width: 100%; }
+    .buy-btns { width: 100%; display: flex; justify-content: space-between; }
+    .buy-btns .btn-dashboard-mini { flex: 1; justify-content: center; }
+}
 
 </style>
