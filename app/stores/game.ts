@@ -1,0 +1,438 @@
+import { defineStore } from 'pinia'
+import { MADAGASCAR_BOARD, type Tile } from '~/constants/board'
+import { CHANCE_CARDS, CHEST_CARDS } from '~/constants/cards'
+
+export interface Player {
+    id: string
+    name: string
+    color: string
+    position: number
+    money: number
+    properties: string[]
+    isBankrupt: boolean
+    isInJail: boolean
+    jailTurns: number
+}
+
+export const useGameStore = defineStore('game', {
+    state: () => ({
+        players: [] as Player[],
+        currentPlayerIndex: 0,
+        board: JSON.parse(JSON.stringify(MADAGASCAR_BOARD)) as Tile[],
+        gameStarted: false,
+        lastDiceRoll: [1, 1] as [number, number],
+        message: 'Bienvenue à Madagascar !',
+        logs: ['Bienvenue à Madagascar !'] as string[],
+        currentCardText: '',
+        roomId: '',
+        myPlayerId: '',
+        isRolling: false,
+        hasRolled: false,
+        doublesCount: 0,
+        isSyncing: false,
+        lastSync: 0,
+        lastError: '',
+        serverPort: ''
+    }),
+
+    getters: {
+        currentPlayer: (state): Player => {
+            return state.players[state.currentPlayerIndex] || {
+                id: '', name: '...', color: '#ccc', position: 0, money: 0, properties: [], isBankrupt: true, isInJail: false, jailTurns: 0
+            }
+        },
+        currentTile: (state): Tile => {
+            const player = state.players[state.currentPlayerIndex]
+            const pos = player?.position || 0
+            return (state.board[pos] as Tile) || (state.board[0] as Tile)
+        },
+        isMyTurn: (state) => {
+            const p = state.players[state.currentPlayerIndex]
+            return p ? p.id === state.myPlayerId : false
+        },
+        isMyPlayerInGame: (state) => {
+            return state.players.some(p => p.id === state.myPlayerId)
+        },
+        isGameOver: (state) => {
+            return state.players.filter(p => !p.isBankrupt).length <= 1 && state.gameStarted
+        },
+        canBuyCurrentTile: (state): boolean => {
+            const tile = (state.board[state.players[state.currentPlayerIndex]?.position || 0] as Tile)
+            const player = state.players[state.currentPlayerIndex]
+            if (!player || !tile || player.isInJail) return false
+            return (tile.type === 'property' || tile.type === 'railroad' || tile.type === 'utility') &&
+                !tile.ownerId &&
+                player.money >= (tile.price || 0)
+        }
+    },
+
+    actions: {
+        updateServerPort() {
+            if (typeof window !== 'undefined') {
+                this.serverPort = window.location.port || '80'
+            }
+        },
+
+        logAction(msg: string) {
+            this.message = msg
+            this.logs.unshift(`${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} - ${msg}`)
+            if (this.logs.length > 50) this.logs.pop()
+        },
+
+        saveSession() {
+            if (typeof window !== 'undefined') {
+                localStorage.setItem('monopoly_session', JSON.stringify({
+                    roomId: this.roomId,
+                    myPlayerId: this.myPlayerId
+                }))
+            }
+        },
+
+        async restoreSession() {
+            if (typeof window !== 'undefined') {
+                const saved = localStorage.getItem('monopoly_session')
+                if (saved) {
+                    const { roomId, myPlayerId } = JSON.parse(saved)
+                    if (roomId && myPlayerId) {
+                        this.roomId = roomId
+                        this.myPlayerId = myPlayerId
+                        await this.getGameState()
+                        // Find if player is still in game
+                        this.gameStarted = this.players.some(p => p.id === myPlayerId)
+                    }
+                }
+            }
+        },
+
+        async createGame(name: string, rId: string) {
+            this.updateServerPort()
+            this.roomId = rId.trim().toUpperCase()
+            this.myPlayerId = 'p_h_' + Math.random().toString(36).substring(2, 6)
+            this.players = [{
+                id: this.myPlayerId,
+                name: name || 'Hôte',
+                color: '#e74c3c',
+                position: 0,
+                money: 1500,
+                properties: [],
+                isBankrupt: false,
+                isInJail: false,
+                jailTurns: 0
+            }]
+            this.gameStarted = false
+            this.logAction(`${name || 'Hôte'} a créé la salle ${this.roomId}`)
+            this.saveSession()
+            await this.syncGameState()
+        },
+
+        async joinGame(name: string, rId: string) {
+            this.updateServerPort()
+            this.roomId = rId.trim().toUpperCase()
+            this.myPlayerId = 'p_g_' + Math.random().toString(36).substring(2, 6)
+            await this.getGameState()
+            if (this.players.length === 0 || this.players.length >= 8) return
+
+            this.players.push({
+                id: this.myPlayerId,
+                name: name || 'Invité',
+                color: '#3498db',
+                position: 0,
+                money: 1500,
+                properties: [],
+                isBankrupt: false,
+                isInJail: false,
+                jailTurns: 0
+            })
+            this.gameStarted = true
+            this.logAction(`${name || 'Invité'} a rejoint la partie`)
+            this.saveSession()
+            await this.syncGameState()
+        },
+
+        async rollDice() {
+            if (!this.gameStarted || this.isRolling || !this.isMyTurn || this.hasRolled) return
+            const player = this.players[this.currentPlayerIndex]
+            if (!player) return
+
+            this.isRolling = true
+            this.logAction(`${player.name} lance les dés...`)
+            await this.syncGameState()
+
+            await new Promise(r => setTimeout(r, 1000))
+            const d1 = Math.floor(Math.random() * 6) + 1
+            const d2 = Math.floor(Math.random() * 6) + 1
+            this.lastDiceRoll = [d1, d2]
+            const isDouble = d1 === d2
+
+            if (player.isInJail) {
+                if (isDouble) {
+                    player.isInJail = false
+                    player.jailTurns = 0
+                    this.logAction(`DOUBLE ! ${player.name} sort de prison !`)
+                } else {
+                    player.jailTurns++
+                    if (player.jailTurns >= 3) {
+                        player.money -= 50
+                        player.isInJail = false
+                        player.jailTurns = 0
+                        this.logAction(`${player.name} paie 50 Ar et sort de prison.`)
+                    } else {
+                        this.logAction(`${player.name} reste en prison (${player.jailTurns}/3).`)
+                        this.hasRolled = true
+                        this.isRolling = false
+                        await this.syncGameState()
+                        setTimeout(() => this.nextTurn(), 3000)
+                        return
+                    }
+                }
+            }
+
+            if (isDouble) {
+                this.doublesCount++
+            } else {
+                this.hasRolled = true
+            }
+
+            if (this.doublesCount >= 3) {
+                this.logAction(`${player.name} a fait 3 doubles de suite !`)
+                this.goToJail(player)
+                this.doublesCount = 0
+            } else {
+                const total = d1 + d2
+                const oldPos = player.position
+                player.position = (player.position + total) % 40
+                this.logAction(`${player.name} fait un ${total} et avance sur ${this.board[player.position].name}`)
+                if (player.position < oldPos) {
+                    player.money += 200
+                    this.logAction(`${player.name} passe par DÉPART (+200 Ar)`)
+                }
+                this.handleTileAction()
+                if (!isDouble && !this.canBuyCurrentTile && !this.currentCardText) {
+                    setTimeout(() => { if (this.hasRolled) this.nextTurn() }, 3500)
+                }
+            }
+            this.isRolling = false
+            await this.syncGameState()
+        },
+
+        goToJail(player: Player) {
+            player.position = 10
+            player.isInJail = true
+            player.jailTurns = 0
+            player.position = 10
+            this.hasRolled = true
+            this.logAction(`🚨 ${player.name} va en prison !`)
+            setTimeout(() => this.nextTurn(), 3000)
+        },
+
+        async payJailFine() {
+            const player = this.players[this.currentPlayerIndex]
+            if (!this.isMyTurn || !player || !player.isInJail || player.money < 50) return
+            player.money -= 50
+            player.isInJail = false
+            player.jailTurns = 0
+            this.logAction(`${player.name} paie la caution (-50 Ar) et sort.`)
+            await this.syncGameState()
+        },
+
+        handleTileAction() {
+            const player = this.players[this.currentPlayerIndex]
+            if (!player) return
+            const tile = this.board[player.position]
+            if (!tile) return
+
+            if (tile.type === 'property' || tile.type === 'railroad' || tile.type === 'utility') {
+                if (tile.ownerId && tile.ownerId !== player.id && !tile.isMortgaged) {
+                    this.payRent(player, tile)
+                }
+            } else if (tile.type === 'tax') {
+                player.money -= (tile.price || 0)
+                this.checkBankruptcy(player, null)
+            } else if (tile.type === 'go-to-jail') {
+                this.goToJail(player)
+            } else if (tile.type === 'chance' || tile.type === 'chest') {
+                this.drawCard(tile.type)
+            }
+        },
+
+        payRent(player: Player, tile: Tile) {
+            const owner = this.players.find(p => p.id === tile.ownerId)
+            if (!owner || owner.id === player.id) return
+
+            let rentAmount = 0
+            if (tile.type === 'property' && tile.rent) {
+                const houses = tile.houses || 0
+                rentAmount = tile.rent[houses] || tile.rent[0] || 0
+                if (houses === 0) {
+                    const colorGroup = this.board.filter(t => t.color === tile.color)
+                    const ownsAll = colorGroup.every(t => t.ownerId === owner.id && !t.isMortgaged)
+                    if (ownsAll) rentAmount *= 2
+                }
+            } else if (tile.type === 'railroad') {
+                const ownedRailroads = this.board.filter(t => t.type === 'railroad' && t.ownerId === owner.id && !t.isMortgaged).length
+                rentAmount = 25 * Math.pow(2, ownedRailroads - 1)
+            } else if (tile.type === 'utility') {
+                const ownedUtilities = this.board.filter(t => t.type === 'utility' && t.ownerId === owner.id && !t.isMortgaged).length
+                const rollTotal = this.lastDiceRoll[0] + this.lastDiceRoll[1]
+                rentAmount = rollTotal * (ownedUtilities === 2 ? 10 : 4)
+            }
+
+            player.money -= rentAmount
+            owner.money += rentAmount
+            this.logAction(`${player.name} verse ${rentAmount} Ar à ${owner.name}`)
+            this.checkBankruptcy(player, owner)
+        },
+
+        checkBankruptcy(player: Player, creditor: Player | null) {
+            if (player.money < 0) {
+                // Should give chance to sell/mortgage, but for MVP we auto-transfer
+                if (this.canPlayerPay(player)) {
+                    this.message = `${player.name} doit vendre des biens pour payer !`
+                } else {
+                    this.declareBankruptcy(player, creditor)
+                }
+            }
+        },
+
+        canPlayerPay(player: Player) {
+            const propertyValue = this.board.filter(t => t.ownerId === player.id).reduce((acc, t) => {
+                const mort = !t.isMortgaged ? (t.mortgageValue || 0) : 0
+                const houses = (t.houses || 0) * ((t.housePrice || 0) / 2)
+                return acc + mort + houses
+            }, 0)
+            return (player.money + propertyValue) >= 0
+        },
+
+        declareBankruptcy(player: Player, creditor: Player | null) {
+            player.isBankrupt = true
+            this.logAction(`💀 ${player.name} est en faillite !`)
+
+            // Transfer properties
+            this.board.forEach(tile => {
+                if (tile.ownerId === player.id) {
+                    if (creditor) {
+                        tile.ownerId = creditor.id
+                        creditor.properties.push(tile.id)
+                    } else {
+                        tile.ownerId = null
+                        tile.houses = 0
+                        tile.isMortgaged = false
+                    }
+                }
+            })
+            player.properties = []
+            setTimeout(() => this.nextTurn(), 4000)
+        },
+
+        async mortgageProperty(tileId: string) {
+            const tile = this.board.find(t => t.id === tileId)
+            if (!tile || tile.ownerId !== this.myPlayerId || tile.isMortgaged || (tile.houses || 0) > 0) return
+
+            tile.isMortgaged = true
+            const player = this.currentPlayer
+            player.money += (tile.mortgageValue || 0)
+            this.logAction(`${tile.name} est hypothéqué (+${tile.mortgageValue} Ar).`)
+            await this.syncGameState()
+        },
+
+        async unmortgageProperty(tileId: string) {
+            const tile = this.board.find(t => t.id === tileId)
+            const player = this.currentPlayer
+            if (!tile || tile.ownerId !== this.myPlayerId || !tile.isMortgaged) return
+
+            const cost = Math.ceil((tile.mortgageValue || 0) * 1.1)
+            if (player.money >= cost) {
+                player.money -= cost
+                tile.isMortgaged = false
+                this.logAction(`${tile.name} racheté (-${cost} Ar).`)
+                await this.syncGameState()
+            }
+        },
+
+        async sellHouse(tileId: string) {
+            const tile = this.board.find(t => t.id === tileId)
+            if (!tile || tile.ownerId !== this.myPlayerId || (tile.houses || 0) === 0) return
+
+            const player = this.currentPlayer
+            player.money += (tile.housePrice || 0) / 2
+            tile.houses = (tile.houses || 0) - 1
+            this.logAction(`Maison vendue à ${tile.name} (+${(tile.housePrice || 0) / 2} Ar).`)
+            await this.syncGameState()
+        },
+
+        // Other core actions remain same as previous step
+        drawCard(type: 'chance' | 'chest') {
+            const cards = type === 'chance' ? CHANCE_CARDS : CHEST_CARDS
+            const card = cards[Math.floor(Math.random() * cards.length)]
+            if (card) { this.currentCardText = card.text; card.action(this) }
+        },
+        async dismissCard() {
+            this.currentCardText = '';
+            if (this.hasRolled && this.doublesCount === 0) await this.nextTurn(); else await this.syncGameState()
+        },
+        async buyProperty() {
+            if (!this.isMyTurn) return
+            const p = this.currentPlayer; const t = this.currentTile
+            if (t.price && p.money >= t.price && !t.ownerId) {
+                p.money -= t.price; t.ownerId = p.id; p.properties.push(t.id)
+                this.logAction(`${p.name} achète ${t.name} pour ${t.price} Ar`)
+                if (this.hasRolled && this.doublesCount === 0) await this.nextTurn(); else await this.syncGameState()
+            }
+        },
+        async skipProperty() {
+            if (this.hasRolled && this.doublesCount === 0) await this.nextTurn(); else await this.syncGameState()
+        },
+        async buildHouse(tileId: string) {
+            const tile = this.board.find(t => t.id === tileId)
+            if (!tile || !tile.housePrice || tile.ownerId !== this.myPlayerId) return
+            if (this.currentPlayer.money >= tile.housePrice && (tile.houses || 0) < 5) {
+                this.currentPlayer.money -= tile.housePrice; tile.houses = (tile.houses || 0) + 1
+                this.logAction(`${this.currentPlayer.name} construit une maison sur ${tile.name} (-${tile.housePrice} Ar)`)
+                await this.syncGameState()
+            }
+        },
+        async syncGameState() {
+            if (!this.roomId || this.isSyncing) return
+            this.isSyncing = true
+            try {
+                const s = {
+                    players: JSON.parse(JSON.stringify(this.players)),
+                    currentPlayerIndex: this.currentPlayerIndex, board: JSON.parse(JSON.stringify(this.board)),
+                    gameStarted: this.gameStarted, lastDiceRoll: this.lastDiceRoll, message: this.message,
+                    logs: this.logs,
+                    currentCardText: this.currentCardText, hasRolled: this.hasRolled, doublesCount: this.doublesCount
+                }
+                await $fetch('/api/game', { method: 'POST', body: { action: 'update', roomId: this.roomId, state: s } })
+                this.lastSync = Date.now()
+                this.updateServerPort()
+            } catch (e) { console.error(e) } finally { this.isSyncing = false }
+        },
+        async getGameState() {
+            if (!this.roomId || this.isRolling || this.isSyncing) return
+            this.isSyncing = true
+            try {
+                const res = await $fetch(`/api/game?roomId=${this.roomId}&t=${Date.now()}`) as any
+                if (res?.state) {
+                    const s = res.state
+                    this.players = s.players || []; this.currentPlayerIndex = s.currentPlayerIndex || 0
+                    this.board = s.board || this.board; this.gameStarted = s.gameStarted || false
+                    this.lastDiceRoll = s.lastDiceRoll || [1, 1]; this.message = s.message || this.message
+                    this.logs = s.logs || []; this.currentCardText = s.currentCardText || ''
+                    this.hasRolled = s.hasRolled ?? false
+                    this.doublesCount = s.doublesCount ?? 0; this.lastSync = Date.now()
+                }
+                this.updateServerPort()
+            } catch (e) { console.error(e) } finally { this.isSyncing = false }
+        },
+        async nextTurn() {
+            this.hasRolled = false; this.doublesCount = 0
+            this.currentPlayerIndex = (this.currentPlayerIndex + 1) % this.players.length
+            if (this.players[this.currentPlayerIndex]?.isBankrupt && !this.isGameOver) {
+                await this.nextTurn()
+            } else {
+                this.logAction(`Au tour de ${this.currentPlayer.name}`)
+                await this.syncGameState()
+            }
+        }
+    }
+})

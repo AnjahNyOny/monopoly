@@ -1,0 +1,65 @@
+:root {
+  /* Color Palette - Premium Dark Theme */
+  --bg-dark: #0f0c29;
+  --bg-gradient: linear-gradient(135deg, #0f0c29 0%, #302b63 50%, #24243e 100%);
+  --accent-gold: #f1c40f;
+  --accent-blue: #3498db;
+  --accent-purple: #9b59b6;
+  --text-light: #ecf0f1;
+  --text-dim: #bdc3c7;
+  --card-bg: rgba(255, 255, 255, 0.05);
+  --glass-border: rgba(255, 255, 255, 0.1);
+  --glass-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.37);
+
+  /* Monopoly Colors */
+  --m-brown: #955436;
+  --m-light-blue: #aae0fa;
+  --m-pink: #d93d93;
+  --m-orange: #f7941d;
+  --m-red: #ed1c24;
+  --m-yellow: #fef200;
+  --m-green: #1fb25a;
+  --m-dark-blue: #0072bb;
+
+  /* Typography */
+  --font-main: 'Outfit', sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: var(--font-main);
+  background: var(--bg-gradient);
+  background-attachment: fixed;
+  color: var(--text-light);
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+
+.glass-card {
+  background: var(--card-bg);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid var(--glass-border);
+  border-radius: 12px;
+  box-shadow: var(--glass-shadow);
+}
+
+h1, h2, h3 {
+  letter-spacing: 1px;
+}
+
+button {
+  cursor: pointer;
+  border: none;
+  font-family: inherit;
+  transition: all 0.3s ease;
+}
+
+button:active {
+  transform: scale(0.95);
+}

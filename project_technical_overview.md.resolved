@@ -1,0 +1,61 @@
+# technical_overview_monopoly_madagascar.md
+
+Ce document résume l'architecture, la configuration et les choix techniques du projet **Monopoly Madagascar : Ariary Luxe Edition**. Il est conçu pour donner un contexte complet à un autre LLM ou à un développeur reprenant le projet.
+
+## 🎯 Vision du Projet
+Un jeu de Monopoly en ligne, multijoueur, thématisé sur Madagascar. L'esthétique s'inspire de l'application **Bankroll/Plato** : thème sombre, verre (glassmorphism), accents dorés et rouges, et animations fluides.
+
+## 🛠️ Stack Technique
+- **Framework** : Nuxt 4 (Mode compatibilité 2025-07-15)
+- **Runtime** : Node.js / Nitro
+- **State Management** : Pinia (@pinia/nuxt)
+- **Animations** : GSAP (GreenSock Animation Platform)
+- **Composables** : VueUse (@vueuse/nuxt)
+- **Styling** : Vanilla CSS (Scoped) avec variables CSS pour le thème "Luxe".
+- **Typographie** : 'Outfit' (Google Fonts).
+
+## 🏗️ Architecture du Code
+
+### 1. Frontend ([app/app.vue](file:///Users/mac/Projects/antigravity/monopoly/app/app.vue))
+Le fichier principal contient toute la logique d'interface et d'orchestration :
+- **Template** : Divisé en trois zones principales (Login/Setup screen, Sidebar gauche pour les stats, Board central, Dashboard bas).
+- **Animations** :
+  - **Dés** : Système de dés 3D géré entièrement en CSS avec transformations `rotateX/Y/Z`.
+  - **Mouvements** : Utilisation d'un `watch` sur la position des joueurs. GSAP anime le pion case par case pour un rendu "jeu de plateau" réaliste.
+- **Modales** : Système de modales pour les titres de propriété (Title Deeds) et les cartes Chance/Caisse de Communauté.
+
+### 2. State Management ([app/stores/game.ts](file:///Users/mac/Projects/antigravity/monopoly/app/stores/game.ts))
+Le coeur du jeu géré par Pinia :
+- **State** : Liste des joueurs, board (synchronisé depuis les constantes), tour actuel, historique des messages, ID de salon.
+- **Actions** : Logique de jeu (lancer les dés, acheter une propriété, construire des maisons, hypothéquer).
+- **Synchronisation** : [syncGameState](file:///Users/mac/Projects/antigravity/monopoly/app/stores/game.ts#378-393) (POST vers l'API) et [getGameState](file:///Users/mac/Projects/antigravity/monopoly/app/stores/game.ts#393-409) (Polling GET toutes les 2s).
+- **Persistance** : Utilisation de `localStorage` pour sauvegarder `roomId` et `myPlayerId`, permettant de rafraîchir la page (F5) sans perdre sa place.
+
+### 3. Backend / API ([server/api/game.ts](file:///Users/mac/Projects/antigravity/monopoly/server/api/game.ts))
+Serveur ultra-léger utilisant Nitro :
+- **Mémoire Vive** : Les données sont stockées dans une variable `Record<string, any> games` coté serveur.
+- **Multiplayer** : Permet à plusieurs joueurs (clients Nuxt) de partager le même état de jeu en temps réel via l'identifiant `roomId`.
+
+### 4. Configuration du Plateau ([app/constants/board.ts](file:///Users/mac/Projects/antigravity/monopoly/app/constants/board.ts))
+- **Types de cases** : `property`, `railroad`, `utility`, `tax`, [go](file:///Users/mac/Projects/antigravity/monopoly/app/stores/game.ts#205-213), `chance`, `chest`, `jail`, `parking`, `go-to-jail`.
+- **Données** : Prix d'achat, loyers détaillés (tableau de 0 à 5 maisons), prix des maisons, valeurs hypothécaires.
+
+## 🎨 Design System
+- **Couleurs** :
+  - Fond : `#0f172a` (Slate-950)
+  - Accent Primaire : `#ef4444` (Red-500)
+  - Accent Or : `#fbbf24` (Amber-400)
+- **Effets** :
+  - `backdrop-filter: blur(25px)` pour les panneaux.
+  - Grille de points et silhouette de l'île de Madagascar en filigrane sur le plateau.
+  - Icônes Emoji standard pour les cases spéciales (🚩, ❓, 👮, etc.).
+
+## 🚀 Déploiement & Ops
+- **Commandes** : `npm run build` puis lancement de `.output/server/index.mjs`.
+- **Hébergement** : VPS recommandé (via SSH/PM2) plutôt que Serverless (Vercel) pour garantir la persistance de la mémoire vive du serveur API.
+- **PM2** : `pm2 start .output/server/index.mjs --name monopoly-mada`.
+
+## 📌 Points d'Attention pour un LLM
+- Le système de multijoueur est basé sur du **Polling** (requêtes HTTP régulières) et non sur des WebSockets, pour une simplicité de déploiement.
+- La persistance des maisons et hôtels est gérée par un entier `houses` (5 = Hôtel).
+- Le mouvement des pions sur le board 11x11 utilise une grille CSS (`grid-template-columns/rows: repeat(11, 1fr)`) avec un mapping manuel des classes `.t-0` à `.t-39`.
