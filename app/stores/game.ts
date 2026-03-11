@@ -14,6 +14,13 @@ export interface Player {
     jailTurns: number
 }
 
+export interface AuctionState {
+    initiatorId: string
+    offeredPropertyId: string
+    offers: { playerId: string, propertyId: string }[]
+    status: 'idle' | 'offering' | 'bidding' | 'selecting'
+}
+
 export const useGameStore = defineStore('game', {
     state: () => ({
         players: [] as Player[],
@@ -32,7 +39,13 @@ export const useGameStore = defineStore('game', {
         isSyncing: false,
         lastSync: 0,
         lastError: '',
-        serverPort: ''
+        serverPort: '',
+        auction: {
+            initiatorId: '',
+            offeredPropertyId: '',
+            offers: [] as { playerId: string, propertyId: string }[],
+            status: 'idle' as 'idle' | 'offering' | 'bidding' | 'selecting'
+        } as AuctionState
     }),
 
     getters: {
@@ -112,7 +125,7 @@ export const useGameStore = defineStore('game', {
             this.players = [{
                 id: this.myPlayerId,
                 name: name || 'Hôte',
-                color: colors[0],
+                color: colors[0] || '#e74c3c',
                 position: 0,
                 money: 1500,
                 properties: [],
@@ -137,7 +150,7 @@ export const useGameStore = defineStore('game', {
             this.players.push({
                 id: this.myPlayerId,
                 name: name || 'Invité',
-                color: colors[this.players.length % 8],
+                color: colors[this.players.length % 8] || '#3498db',
                 position: 0,
                 money: 1500,
                 properties: [],
@@ -183,7 +196,6 @@ export const useGameStore = defineStore('game', {
                         this.hasRolled = true
                         this.isRolling = false
                         await this.syncGameState()
-                        setTimeout(() => this.nextTurn(), 3000)
                         return
                     }
                 }
@@ -203,15 +215,15 @@ export const useGameStore = defineStore('game', {
                 const total = d1 + d2
                 const oldPos = player.position
                 player.position = (player.position + total) % 40
-                this.logAction(`${player.name} fait un ${total} et avance sur ${this.board[player.position].name}`)
+                const currentTile = this.board[player.position]
+                if (currentTile) {
+                    this.logAction(`${player.name} fait un ${total} et avance sur ${currentTile.name}`)
+                }
                 if (player.position < oldPos) {
                     player.money += 200
                     this.logAction(`${player.name} passe par DÉPART (+200 Ar)`)
                 }
-                this.handleTileAction()
-                if (!isDouble && !this.canBuyCurrentTile && !this.currentCardText) {
-                    setTimeout(() => { if (this.hasRolled) this.nextTurn() }, 3500)
-                }
+                // handleTileAction will be called by UI after move animation
             }
             this.isRolling = false
             await this.syncGameState()
@@ -221,10 +233,9 @@ export const useGameStore = defineStore('game', {
             player.position = 10
             player.isInJail = true
             player.jailTurns = 0
-            player.position = 10
             this.hasRolled = true
             this.logAction(`🚨 ${player.name} va en prison !`)
-            setTimeout(() => this.nextTurn(), 3000)
+            this.syncGameState()
         },
 
         async payJailFine() {
@@ -237,7 +248,7 @@ export const useGameStore = defineStore('game', {
             await this.syncGameState()
         },
 
-        handleTileAction() {
+        async handleTileAction() {
             const player = this.players[this.currentPlayerIndex]
             if (!player) return
             const tile = this.board[player.position]
@@ -245,19 +256,24 @@ export const useGameStore = defineStore('game', {
 
             if (tile.type === 'property' || tile.type === 'railroad' || tile.type === 'utility') {
                 if (tile.ownerId && tile.ownerId !== player.id && !tile.isMortgaged) {
-                    this.payRent(player, tile)
+                    await this.payRent(player, tile)
                 }
             } else if (tile.type === 'tax') {
                 player.money -= (tile.price || 0)
                 this.checkBankruptcy(player, null)
+                await this.syncGameState()
             } else if (tile.type === 'go-to-jail') {
                 this.goToJail(player)
             } else if (tile.type === 'chance' || tile.type === 'chest') {
-                this.drawCard(tile.type)
+                await this.drawCard(tile.type)
+            } else if (tile.type === 'auction') {
+                this.auction.initiatorId = this.myPlayerId
+                this.auction.status = 'offering'
+                await this.syncGameState()
             }
         },
 
-        payRent(player: Player, tile: Tile) {
+        async payRent(player: Player, tile: Tile) {
             const owner = this.players.find(p => p.id === tile.ownerId)
             if (!owner || owner.id === player.id) return
 
@@ -283,6 +299,7 @@ export const useGameStore = defineStore('game', {
             owner.money += rentAmount
             this.logAction(`${player.name} verse ${rentAmount} Ar à ${owner.name}`)
             this.checkBankruptcy(player, owner)
+            await this.syncGameState()
         },
 
         checkBankruptcy(player: Player, creditor: Player | null) {
@@ -328,10 +345,10 @@ export const useGameStore = defineStore('game', {
 
         async mortgageProperty(tileId: string) {
             const tile = this.board.find(t => t.id === tileId)
-            if (!tile || tile.ownerId !== this.myPlayerId || tile.isMortgaged || (tile.houses || 0) > 0) return
+            const player = this.players.find(p => p.id === this.myPlayerId)
+            if (!tile || !player || tile.ownerId !== this.myPlayerId || tile.isMortgaged || (tile.houses || 0) > 0) return
 
             tile.isMortgaged = true
-            const player = this.currentPlayer
             player.money += (tile.mortgageValue || 0)
             this.logAction(`${tile.name} est hypothéqué (+${tile.mortgageValue} Ar).`)
             await this.syncGameState()
@@ -339,8 +356,8 @@ export const useGameStore = defineStore('game', {
 
         async unmortgageProperty(tileId: string) {
             const tile = this.board.find(t => t.id === tileId)
-            const player = this.currentPlayer
-            if (!tile || tile.ownerId !== this.myPlayerId || !tile.isMortgaged) return
+            const player = this.players.find(p => p.id === this.myPlayerId)
+            if (!tile || !player || tile.ownerId !== this.myPlayerId || !tile.isMortgaged) return
 
             const cost = Math.ceil((tile.mortgageValue || 0) * 1.1)
             if (player.money >= cost) {
@@ -353,9 +370,9 @@ export const useGameStore = defineStore('game', {
 
         async sellHouse(tileId: string) {
             const tile = this.board.find(t => t.id === tileId)
-            if (!tile || tile.ownerId !== this.myPlayerId || (tile.houses || 0) === 0) return
+            const player = this.players.find(p => p.id === this.myPlayerId)
+            if (!tile || !player || tile.ownerId !== this.myPlayerId || (tile.houses || 0) === 0) return
 
-            const player = this.currentPlayer
             player.money += (tile.housePrice || 0) / 2
             tile.houses = (tile.houses || 0) - 1
             this.logAction(`Maison vendue à ${tile.name} (+${(tile.housePrice || 0) / 2} Ar).`)
@@ -363,10 +380,14 @@ export const useGameStore = defineStore('game', {
         },
 
         // Other core actions remain same as previous step
-        drawCard(type: 'chance' | 'chest') {
+        async drawCard(type: 'chance' | 'chest') {
             const cards = type === 'chance' ? CHANCE_CARDS : CHEST_CARDS
             const card = cards[Math.floor(Math.random() * cards.length)]
-            if (card) { this.currentCardText = card.text; card.action(this) }
+            if (card) { 
+                this.currentCardText = card.text; 
+                card.action(this);
+                await this.syncGameState();
+            }
         },
         async dismissCard() {
             this.currentCardText = '';
@@ -386,12 +407,65 @@ export const useGameStore = defineStore('game', {
         },
         async buildHouse(tileId: string) {
             const tile = this.board.find(t => t.id === tileId)
-            if (!tile || !tile.housePrice || tile.ownerId !== this.myPlayerId) return
-            if (this.currentPlayer.money >= tile.housePrice && (tile.houses || 0) < 5) {
-                this.currentPlayer.money -= tile.housePrice; tile.houses = (tile.houses || 0) + 1
-                this.logAction(`${this.currentPlayer.name} construit une maison sur ${tile.name} (-${tile.housePrice} Ar)`)
+            const player = this.players.find(p => p.id === this.myPlayerId)
+            if (!tile || !player || !tile.housePrice || tile.ownerId !== this.myPlayerId) return
+            
+            const colorGroup = this.board.filter(t => t.color === tile.color)
+            const ownsAll = colorGroup.every(t => t.ownerId === this.myPlayerId && !t.isMortgaged)
+            
+            if (ownsAll && player.money >= tile.housePrice && (tile.houses || 0) < 5) {
+                player.money -= tile.housePrice
+                tile.houses = (tile.houses || 0) + 1
+                const isHotel = tile.houses === 5
+                this.logAction(`🏗️ ${player.name} construit ${isHotel ? 'un HÔTEL' : 'une maison'} sur ${tile.name}`)
                 await this.syncGameState()
             }
+        },
+
+        // Auction / Trade Actions
+        async startAuction(propertyId: string) {
+            this.auction = {
+                initiatorId: this.myPlayerId,
+                offeredPropertyId: propertyId,
+                offers: [],
+                status: 'bidding'
+            }
+            const prop = this.board.find(t => t.id === propertyId)
+            this.logAction(`📢 ${this.currentPlayer.name} met aux enchères ${prop?.name} !`)
+            await this.syncGameState()
+        },
+        async proposeTrade(targetPropertyId: string) {
+            if (this.auction.status !== 'bidding') return
+            // Remove existing offer from this player
+            this.auction.offers = this.auction.offers.filter(o => o.playerId !== this.myPlayerId)
+            this.auction.offers.push({ playerId: this.myPlayerId, propertyId: targetPropertyId })
+            await this.syncGameState()
+        },
+        async acceptTrade(offer: { playerId: string, propertyId: string }) {
+            const receiver = this.players.find(p => p.id === offer.playerId)
+            const initiator = this.players.find(p => p.id === this.auction.initiatorId)
+            const propInitiator = this.board.find(t => t.id === this.auction.offeredPropertyId)
+            const propOffer = this.board.find(t => t.id === offer.propertyId)
+
+            if (receiver && initiator && propInitiator && propOffer) {
+                // Swap ownership
+                propInitiator.ownerId = receiver.id
+                propOffer.ownerId = initiator.id
+                
+                // Update players properties lists
+                receiver.properties = receiver.properties.filter(id => id !== offer.propertyId)
+                receiver.properties.push(propInitiator.id)
+                initiator.properties = initiator.properties.filter(id => id !== propInitiator.id)
+                initiator.properties.push(propOffer.id)
+
+                this.logAction(`🤝 Échange conclu : ${propInitiator.name} contre ${propOffer.name} !`)
+                this.auction.status = 'idle'
+                await this.syncGameState()
+            }
+        },
+        async cancelAuction() {
+            this.auction.status = 'idle'
+            await this.syncGameState()
         },
         async syncGameState() {
             if (!this.roomId || this.isSyncing) return
@@ -402,7 +476,8 @@ export const useGameStore = defineStore('game', {
                     currentPlayerIndex: this.currentPlayerIndex, board: JSON.parse(JSON.stringify(this.board)),
                     gameStarted: this.gameStarted, lastDiceRoll: this.lastDiceRoll, message: this.message,
                     logs: this.logs,
-                    currentCardText: this.currentCardText, hasRolled: this.hasRolled, doublesCount: this.doublesCount
+                    currentCardText: this.currentCardText, hasRolled: this.hasRolled, doublesCount: this.doublesCount,
+                    auction: JSON.parse(JSON.stringify(this.auction))
                 }
                 await $fetch('/api/game', { method: 'POST', body: { action: 'update', roomId: this.roomId, state: s } })
                 this.lastSync = Date.now()
@@ -421,7 +496,9 @@ export const useGameStore = defineStore('game', {
                     this.lastDiceRoll = s.lastDiceRoll || [1, 1]; this.message = s.message || this.message
                     this.logs = s.logs || []; this.currentCardText = s.currentCardText || ''
                     this.hasRolled = s.hasRolled ?? false
-                    this.doublesCount = s.doublesCount ?? 0; this.lastSync = Date.now()
+                    this.doublesCount = s.doublesCount ?? 0;
+                    this.auction = s.auction || { initiatorId: '', offeredPropertyId: '', offers: [], status: 'idle' }
+                    this.lastSync = Date.now()
                 }
                 this.updateServerPort()
             } catch (e) { console.error(e) } finally { this.isSyncing = false }

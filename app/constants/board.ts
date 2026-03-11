@@ -1,7 +1,7 @@
 export interface Tile {
     id: string
     name: string
-    type: 'property' | 'go' | 'tax' | 'chance' | 'chest' | 'jail' | 'parking' | 'go-to-jail' | 'utility' | 'railroad'
+    type: 'property' | 'go' | 'tax' | 'chance' | 'chest' | 'jail' | 'auction' | 'go-to-jail' | 'utility' | 'railroad'
     price?: number
     rent?: number[]
     color?: string
@@ -34,7 +34,7 @@ export const MADAGASCAR_BOARD: Tile[] = [
     { id: '17', name: 'Trésor de Pirate', type: 'chest' },
     { id: '18', name: 'Ambositra', type: 'property', price: 180, rent: [14, 70, 200, 550, 750, 950], color: '#FFA500', housePrice: 100, houses: 0, mortgageValue: 90 },
     { id: '19', name: 'Fianarantsoa', type: 'property', price: 200, rent: [16, 80, 220, 600, 800, 1000], color: '#FFA500', housePrice: 100, houses: 0, mortgageValue: 100 },
-    { id: '20', name: 'Parking Gratuit', type: 'parking' },
+    { id: '20', name: 'MARCHÉ AUX ENCHÈRES', type: 'auction', description: 'Échangez vos propriétés avec les autres joueurs.' },
     { id: '21', name: 'Toamasina', type: 'property', price: 220, rent: [18, 90, 250, 700, 875, 1050], color: '#FF0000', housePrice: 150, houses: 0, mortgageValue: 110 },
     { id: '22', name: 'Chance', type: 'chance' },
     { id: '23', name: 'Mahajanga', type: 'property', price: 220, rent: [18, 90, 250, 700, 875, 1050], color: '#FF0000', housePrice: 150, houses: 0, mortgageValue: 110 },
