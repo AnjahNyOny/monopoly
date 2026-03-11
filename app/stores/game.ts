@@ -108,10 +108,11 @@ export const useGameStore = defineStore('game', {
             this.updateServerPort()
             this.roomId = rId.trim().toUpperCase()
             this.myPlayerId = 'p_h_' + Math.random().toString(36).substring(2, 6)
+            const colors = ['#e74c3c', '#3498db', '#2ecc71', '#f1c40f', '#9b59b6', '#e67e22', '#1abc9c', '#34495e']
             this.players = [{
                 id: this.myPlayerId,
                 name: name || 'Hôte',
-                color: '#e74c3c',
+                color: colors[0],
                 position: 0,
                 money: 1500,
                 properties: [],
@@ -132,10 +133,11 @@ export const useGameStore = defineStore('game', {
             await this.getGameState()
             if (this.players.length === 0 || this.players.length >= 8) return
 
+            const colors = ['#e74c3c', '#3498db', '#2ecc71', '#f1c40f', '#9b59b6', '#e67e22', '#1abc9c', '#34495e']
             this.players.push({
                 id: this.myPlayerId,
                 name: name || 'Invité',
-                color: '#3498db',
+                color: colors[this.players.length % 8],
                 position: 0,
                 money: 1500,
                 properties: [],

@@ -570,7 +570,11 @@ const getOwnerColor = (tileIdx: number) => {
 .turn-indicator { font-size: 0.65rem; font-weight: 950; letter-spacing: 2px; text-transform: uppercase; }
 .current-p-name { font-size: 1.2rem; font-weight: 950; margin-top: 5px; }
 
-.players-vertical-list { display: flex; flex-direction: column; gap: 10px; margin-bottom: 20px; }
+.players-vertical-list { display: flex; flex-direction: column; gap: 10px; margin-bottom: 20px; max-height: 45vh; overflow-y: auto; padding-right: 5px; }
+.players-vertical-list::-webkit-scrollbar { width: 6px; }
+.players-vertical-list::-webkit-scrollbar-track { background: rgba(255,255,255,0.02); border-radius: 10px; }
+.players-vertical-list::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 10px; }
+.players-vertical-list::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.2); }
 .player-card-luxe { 
     display: flex; align-items: center; gap: 12px; padding: 10px; border-radius: 18px; 
     background: rgba(255,255,255,0.03); border: 1px solid transparent; transition: 0.3s cubic-bezier(0.4, 0, 0.2, 1);
@@ -618,6 +622,7 @@ const getOwnerColor = (tileIdx: number) => {
     width: 100%; height: 100%; background: #ced4da; border: 8px solid #1e293b;
     box-shadow: 0 40px 80px rgba(0,0,0,0.5); border-radius: 12px; overflow: hidden;
     position: relative;
+    container-type: size;
     background-image: 
         radial-gradient(circle at center, rgba(255,255,255,0.2) 0%, transparent 100%),
         url("https://www.transparenttextures.com/patterns/carbon-fibre.png"); /* Subtle texture */
@@ -682,13 +687,13 @@ const getOwnerColor = (tileIdx: number) => {
 }
 .madagascar-map-img { 
     width: 60%; height: 60%; object-fit: contain; 
-    transform: rotate(45deg); /* Tilted +45deg as requested */
+    transform: translate(11cqw, 11cqw) rotate(30deg); /* Relative to board size */
     filter: drop-shadow(0 0 15px rgba(0,0,0,0.1));
 }
 
 .center-inner { text-align: center; width: 95%; position: relative; z-index: 2; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; transform: translateY(15px); }
-.center-brand-logo { font-size: clamp(1.5rem, 5vw, 4.2rem); font-weight: 950; color: #ef4444; text-shadow: 3px 3px 0 white; letter-spacing: -2px; margin-bottom: 5px; transform: rotate(-45deg); }
-.center-edition-tag { font-weight: 900; letter-spacing: 8px; color: #495057; font-size: 0.9rem; border-top: 3px solid #495057; display: inline-block; padding-top: 6px; text-transform: uppercase; transform: rotate(-45deg); }
+.center-brand-logo { font-size: clamp(1.5rem, 5vw, 4.2rem); font-weight: 950; color: #ef4444; text-shadow: 3px 3px 0 white; letter-spacing: -2px; margin-bottom: 5px; transform: translate(-2cqw, -12cqw) rotate(-45deg); }
+.center-edition-tag { font-weight: 900; letter-spacing: 8px; color: #495057; font-size: 0.9rem; border-top: 3px solid #495057; display: inline-block; padding-top: 6px; text-transform: uppercase; transform: translate(2cqw, -12cqw) rotate(-45deg); }
 
 .ownership-frame { position: absolute; inset: 0; z-index: 5; pointer-events: none; }
 .frame-edge { position: absolute; display: flex; box-shadow: 0 0 15px rgba(0,0,0,0.15); }
@@ -770,7 +775,7 @@ const getOwnerColor = (tileIdx: number) => {
 .stat-group .val.gold { color: #fbbf24; text-shadow: 0 0 20px rgba(251, 191, 36, 0.2); }
 
 /* --- DICE 3D PHYSICS --- */
-.dice-physics-container { display: flex; gap: 40px; justify-content: center; perspective: 1000px; margin-bottom: 60px; transform: translateY(-60px) rotate(-45deg); }
+.dice-physics-container { display: flex; gap: 40px; justify-content: center; perspective: 1000px; margin-bottom: 60px; transform: translate(-18cqw, -12cqw) rotate(-45deg); }
 .dice-physics-container.is-throwing { transform: translateY(-40px) scale(1.15); filter: drop-shadow(0 40px 30px rgba(0,0,0,0.3)); }
 
 .die-cube { width: 60px; height: 60px; position: relative; transform-style: preserve-3d; transition: transform 0.8s cubic-bezier(0.17, 0.67, 0.3, 1.3); }
