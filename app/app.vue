@@ -7,6 +7,7 @@ const playerName = ref('')
 const roomId = ref('MADA-1')
 const selectedPropertyId = ref<string | null>(null)
 const isAnimatingDice = ref(false)
+const showQuitModal = ref(false)
 
 // Token animation state
 const animatingPositions = ref<number[]>([])
@@ -145,6 +146,15 @@ const getOwnerColor = (tileIdx: number) => {
     const player = gameStore.players.find(p => p.id === tile.ownerId)
     return player ? player.color : 'transparent'
 }
+
+const handleQuit = () => {
+    showQuitModal.value = true
+}
+
+const confirmQuit = () => {
+    showQuitModal.value = false
+    gameStore.quitGame()
+}
 </script>
 
 <template>
@@ -260,6 +270,10 @@ const getOwnerColor = (tileIdx: number) => {
                         </div>
                     </div>
                 </div>
+
+                <button class="btn-quit-game" @click="handleQuit">
+                    QUITTER LA PARTIE
+                </button>
             </aside>
 
             <!-- Main Content: Board + Actions Dashboard -->
@@ -468,6 +482,23 @@ const getOwnerColor = (tileIdx: number) => {
                 </div>
             </transition>
 
+            <!-- Quit Confirmation Modal -->
+            <transition name="pop">
+                <div v-if="showQuitModal" class="modal-overlay" @click.self="showQuitModal = false">
+                    <div class="quit-modal-card animate-pop-in">
+                        <div class="quit-header">
+                            <span class="quit-icon">🏃🚪</span>
+                            <h2>Quitter la partie ?</h2>
+                            <p>Toutes vos possessions reviendront à la banque d'Antananarivo.</p>
+                        </div>
+                        <div class="quit-actions">
+                            <button class="btn-quit-confirm" @click="confirmQuit">OUI, QUITTER</button>
+                            <button class="btn-quit-cancel" @click="showQuitModal = false">RESTER</button>
+                        </div>
+                    </div>
+                </div>
+            </transition>
+
             <!-- Chance/Chest Modal -->
             <transition name="pop">
                 <div v-if="gameStore.currentCardText" class="modal-overlay">
@@ -613,6 +644,27 @@ const getOwnerColor = (tileIdx: number) => {
 .mini-deed-name { flex: 1; display: flex; align-items: center; justify-content: center; font-size: 0.5rem; font-weight: 950; color: #1e293b; text-align: center; text-transform: uppercase; padding: 4px; line-height: 1.1; overflow: hidden; }
 .mini-h-count { position: absolute; bottom: 3px; right: 3px; min-width: 16px; height: 16px; display: flex; align-items: center; justify-content: center; font-size: 0.65rem; font-weight: 950; background: #10b981; color: white; border-radius: 4px; box-shadow: 0 2px 4px rgba(0,0,0,0.3); padding: 0 2px; }
 .prop-mini-tile.is-mortgaged { opacity: 0.4; filter: grayscale(1); }
+
+.btn-quit-game {
+    margin-top: auto;
+    background: rgba(239, 68, 68, 0.1);
+    color: #ef4444;
+    border: 1px solid rgba(239, 68, 68, 0.2);
+    padding: 12px;
+    border-radius: 12px;
+    font-weight: 900;
+    font-size: 0.75rem;
+    letter-spacing: 1px;
+    cursor: pointer;
+    transition: all 0.3s;
+    text-transform: uppercase;
+}
+.btn-quit-game:hover {
+    background: #ef4444;
+    color: white;
+    transform: translateY(-2px);
+    box-shadow: 0 5px 15px rgba(239, 68, 68, 0.3);
+}
 
 /* --- BOARD DESIGN --- */
 .board-2d { 
@@ -866,6 +918,45 @@ const getOwnerColor = (tileIdx: number) => {
 .btn-manage.unmort { background: #3b82f6; color: white; }
 .btn-close-deed { width: 100%; border: none; background: #f1f5f9; padding: 18px; font-weight: 950; cursor: pointer; font-family: inherit; color: #64748b; font-size: 0.9rem; }
 .btn-close-deed:hover { background: #e2e8f0; color: #1e293b; }
+
+/* Quit Modal Styles */
+.quit-modal-card {
+    width: 380px;
+    background: #0f172a;
+    border: 2px solid rgba(239, 68, 68, 0.4);
+    border-radius: 30px;
+    padding: 40px;
+    text-align: center;
+    box-shadow: 0 40px 100px rgba(0,0,0,0.8);
+    color: white;
+}
+.quit-icon { font-size: 3rem; display: block; margin-bottom: 20px; filter: drop-shadow(0 0 15px rgba(239, 68, 68, 0.4)); }
+.quit-header h2 { font-size: 1.8rem; font-weight: 950; margin-bottom: 10px; color: #f1f5f9; }
+.quit-header p { color: #94a3b8; font-size: 0.9rem; line-height: 1.6; margin-bottom: 30px; }
+.quit-actions { display: flex; flex-direction: column; gap: 12px; }
+.btn-quit-confirm {
+    padding: 18px;
+    background: #ef4444;
+    color: white;
+    border: none;
+    border-radius: 15px;
+    font-weight: 950;
+    font-size: 1rem;
+    cursor: pointer;
+    transition: 0.3s;
+}
+.btn-quit-confirm:hover { transform: translateY(-3px); box-shadow: 0 10px 25px rgba(239, 68, 68, 0.4); }
+.btn-quit-cancel {
+    padding: 18px;
+    background: rgba(255,255,255,0.05);
+    color: #94a3b8;
+    border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 15px;
+    font-weight: 950;
+    cursor: pointer;
+    transition: 0.3s;
+}
+.btn-quit-cancel:hover { background: rgba(255,255,255,0.1); color: white; }
 
 .game-card-modal { 
     width: 400px; background: white; color: black; border-radius: 35px; padding: 50px; 

@@ -435,6 +435,47 @@ export const useGameStore = defineStore('game', {
                 this.logAction(`Au tour de ${this.currentPlayer.name}`)
                 await this.syncGameState()
             }
+        },
+        async quitGame() {
+            if (!this.roomId) return
+            
+            this.logAction(`${this.currentPlayer.name} a quitté la partie`)
+            
+            // Restore properties to bank
+            this.board.forEach(tile => {
+                if (tile.ownerId === this.myPlayerId) {
+                    tile.ownerId = null
+                    tile.houses = 0
+                    tile.isMortgaged = false
+                }
+            })
+            
+            // Find and remove self
+            const myIdx = this.players.findIndex(p => p.id === this.myPlayerId)
+            if (myIdx !== -1) {
+                const wasMyTurn = this.currentPlayerIndex === myIdx
+                this.players.splice(myIdx, 1)
+                
+                if (this.players.length > 0) {
+                    if (wasMyTurn) {
+                        this.currentPlayerIndex = this.currentPlayerIndex % this.players.length
+                        this.hasRolled = false
+                        this.doublesCount = 0
+                    } else if (this.currentPlayerIndex > myIdx) {
+                        this.currentPlayerIndex--
+                    }
+                    await this.syncGameState()
+                }
+            }
+            
+            // Clear local state
+            this.roomId = ''
+            this.myPlayerId = ''
+            this.gameStarted = false
+            if (typeof window !== 'undefined') {
+                localStorage.removeItem('monopoly_session')
+                window.location.reload() // Force reload to go back to setup
+            }
         }
     }
 })
