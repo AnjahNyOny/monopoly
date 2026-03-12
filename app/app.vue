@@ -6,6 +6,8 @@ const gameStore = useGameStore()
 const playerName = ref('')
 const roomId = ref('MADA-1')
 const selectedPropertyId = ref<string | null>(null)
+const selectedTradePropertyId = ref<string | null>(null)
+const tradeMoneyOffer = ref<number>(0)
 const isAnimatingDice = ref(false)
 const sidePanelExpanded = ref(false)
 const showQuitModal = ref(false)
@@ -16,9 +18,13 @@ const showVictoryModal = ref(false)
 const victoryOptions = [
     { label: '🏆 Classique (Survie)', value: 0 },
     { label: '🎯 2 000 Ar', value: 2000 },
-    { label: '🎯 5 000 Ar', value: 5000 },
-    { label: '🎯 10 000 Ar', value: 10000 },
+    { label: "Course à 5 000 Ar", value: 5000 },
+    { label: "Course à 10 000 Ar", value: 10000 },
     { label: '🎯 25 000 Ar', value: 25000 },
+]
+const tradeOptions = [
+    { label: "Libre (à chaque tour)", value: "always" },
+    { label: "Marché aux Enchères uniquement", value: "tile_only" }
 ]
 
 // Watch for game over to show victory modal
@@ -33,20 +39,15 @@ watch(() => gameStore.isGameOver, (isOver) => {
 
 // Watch for card draws to trigger a flip animation
 watch(() => gameStore.currentCardText, async (newText) => {
-    if (newText && gameStore.isMyTurn) {
-        if (isTokenMoving.value) {
-            // Wait for walk to end
-            while (isTokenMoving.value) await new Promise(r => setTimeout(r, 100))
-        }
-        await new Promise(r => setTimeout(r, 600)) // Small rest at landing
+    if (newText) {
         showCardModal.value = true
         isCardFlipped.value = false
-        setTimeout(() => {
-            isCardFlipped.value = true
-        }, 800)
+        // Slower flip to ensure overlay is ready
+        setTimeout(() => { if (gameStore.currentCardText) isCardFlipped.value = true }, 800)
     } else {
-        showCardModal.value = false
         isCardFlipped.value = false
+        // Ensure modal closing animation completes before hiding overlay
+        setTimeout(() => { if (!gameStore.currentCardText) showCardModal.value = false }, 500)
     }
 })
 
@@ -189,61 +190,65 @@ watch(() => gameStore.logs[0], async (newLog) => {
     }
 
     // Pattern matching for center events
-    if (newLog.includes('DOUBLE !')) {
+    // Strip timestamp from log (format: "HH:MM - message")
+    const logMsg = newLog.replace(/^\d{2}:\d{2}\s*-\s*/, '')
+
+    // Further strip leading emojis for regex matching
+    const cleanMsg = logMsg.replace(/^[\u{1F300}-\u{1FAD6}\u{2600}-\u{27BF}\u{FE00}-\u{FE0F}\u{200D}\u{20E3}\u{E0020}-\u{E007F}\u2705\u26A0\uFE0F\u25B6\uFE0F]+\s*/u, '')
+
+    if (logMsg.includes('DOUBLE') && logMsg.includes('!')) {
         triggerCenterEvent('DOUBLE !', 'fluent-emoji:game-die', 'double')
-    } else if (newLog.includes('achète')) {
-        // Ex: "Alex achète Gare du Nord pour 200 Ar"
-        const match = newLog.match(/(.*) achète (.*) pour (.*)/)
+    } else if (logMsg.includes('achète')) {
+        const match = cleanMsg.match(/(.*?) achète (.*?) pour (\d+) Ar/)
         if (match) {
             triggerCenterEvent('VENDU !', 'fluent-emoji:house-with-garden', 'buy', 3000, `${match[1]} a acquis ${match[2]}`)
-            // Effect on buyer
             const buyerIdx = gameStore.players.findIndex(p => p.name === match[1])
             if (buyerIdx !== -1) {
-                // Remove redundant gsap.to since triggerMoneyEffect handles it now
-                triggerMoneyEffect(`-${match[3]}`, '#ef4444', `.token-player-${buyerIdx}`)
+                triggerMoneyEffect(`-${match[3]} Ar`, '#ef4444', `.token-player-${buyerIdx}`)
             }
         } else {
             triggerCenterEvent('VENDU !', 'fluent-emoji:house-with-garden', 'buy')
         }
-    } else if (newLog.includes('verse')) {
-        // Ex: "Alex verse 50 Ar de loyer à Julien"
-        const match = newLog.match(/(.*) verse (.*) de loyer à (.*)/)
+    } else if (logMsg.includes('verse')) {
+        const match = cleanMsg.match(/(.*?) verse (\d+) Ar à (.*?) —/)
         if (match) {
-            triggerCenterEvent('LOYER', 'fluent-emoji:money-bag', 'rent', 3000, `${match[1]} ➔ ${match[3]} (${match[2]})`)
-            // Visual flow
+            triggerCenterEvent('LOYER', 'fluent-emoji:money-bag', 'rent', 3000, `${match[1]} ➔ ${match[3]} (${match[2]} Ar)`)
             const payerIdx = gameStore.players.findIndex(p => p.name === match[1])
             const receiverIdx = gameStore.players.findIndex(p => p.name === match[3])
             if (payerIdx !== -1) {
-                triggerMoneyEffect(`-${match[2]}`, '#ef4444', `.token-player-${payerIdx}`)
+                triggerMoneyEffect(`-${match[2]} Ar`, '#ef4444', `.token-player-${payerIdx}`)
             }
             if (receiverIdx !== -1) {
-                // Ensure receiver triggers shortly after or at the same time
-                triggerMoneyEffect(`+${match[2]}`, '#10b981', `.token-player-${receiverIdx}`)
+                triggerMoneyEffect(`+${match[2]} Ar`, '#10b981', `.token-player-${receiverIdx}`)
             }
         } else {
             triggerCenterEvent('LOYER PAYÉ', 'fluent-emoji:money-bag', 'rent')
         }
-    } else if (newLog.includes('passe par DÉPART')) {
-        const match = newLog.match(/(.*) passe par DÉPART/)
+    } else if (logMsg.includes('passe par DÉPART')) {
+        const match = cleanMsg.match(/(.*?) passe par DÉPART/)
         triggerCenterEvent('DÉPART', 'fluent-emoji:dollar-banknote', 'go', 2200, match ? `${match[1]} encaisse +200 Ar` : '')
-    } else if (newLog.includes('va en prison')) {
+    } else if (logMsg.includes('va en prison')) {
         triggerCenterEvent('EN PRISON', 'fluent-emoji:police-car-light', 'jail')
-    } else if (newLog.includes('est en faillite')) {
-        const match = newLog.match(/💀 (.*) est en faillite/)
+    } else if (logMsg.includes('est en faillite')) {
+        const match = logMsg.match(/💀 (.*) est en faillite/)
         triggerCenterEvent('FAILLITE !', 'fluent-emoji:skull', 'bankrupt', 5000, match ? `${match[1]} a tout perdu` : '')
-    } else if (newLog.includes('construit')) {
+    } else if (logMsg.includes('construit')) {
         triggerCenterEvent('CONSTRUCTION', 'fluent-emoji:building-construction', 'build')
+    } else if (logMsg.includes('paie la caution') || logMsg.includes('carte de sortie de prison')) {
+        triggerCenterEvent('LIBÉRÉ !', 'fluent-emoji:unlocked', 'free', 2500)
+    } else if (logMsg.includes('remboursé sa dette')) {
+        triggerCenterEvent('DETTE PAYÉE !', 'fluent-emoji:check-mark-button', 'debt-paid', 2500)
     }
 
     // Visual effects on tiles
-    if (newLog.includes('passe par DÉPART')) {
+    if (logMsg.includes('passe par DÉPART')) {
         gsap.to('.t-0', { scale: 1.2, duration: 0.3, yoyo: true, repeat: 1 })
     }
-    if (newLog.includes('achète')) {
+    if (logMsg.includes('achète')) {
         const p = gameStore.players[gameStore.currentPlayerIndex]
         if (p) {
             gsap.to(`.t-${p.position}`, { 
-                backgroundColor: '#fbbf24', 
+                backgroundColor: '#ef4444', 
                 duration: 0.4, 
                 yoyo: true, 
                 repeat: 1 
@@ -392,10 +397,10 @@ watch(() => gameStore.players.map(p => p.position), async (newPos, oldPos) => {
                 
                 // If nothing special to do (no purchase, no card), end turn automatically if needed
                 setTimeout(() => {
-                    if (gameStore.hasRolled && !gameStore.canBuyCurrentTile && !gameStore.currentCardText && gameStore.auction.status === 'idle') {
+                    if (gameStore.hasRolled && !gameStore.canBuyCurrentTile && !gameStore.currentCardText && gameStore.auction.status === 'idle' && gameStore.bankAuction.status === 'idle' && !gameStore.debt) {
                         gameStore.nextTurn()
                     }
-                }, 1500)
+                }, 3000)
             }
         }
     }
@@ -422,7 +427,8 @@ onMounted(async () => {
     // Sync loop: Get state if in room, otherwise fetch rooms list
     listInterval.value = setInterval(() => {
         if (gameStore.roomId) {
-            if (!gameStore.isRolling && !isAnimatingDice.value) {
+            // CRITICAL: Do not poll if something is happening locally that shouldn't be overwritten
+            if (!gameStore.isRolling && !isAnimatingDice.value && !gameStore.currentCardText && !isTokenMoving.value && gameStore.auction.status === 'idle') {
                 gameStore.getGameState()
             }
         } else {
@@ -487,115 +493,142 @@ const getOwnerInitials = (tileIdx: number) => {
         <!-- Setup Overlay -->
         <transition name="fade">
             <div v-if="!isInitializing && (!gameStore.gameStarted || !gameStore.isMyPlayerInGame)" class="setup-screen">
-                <div class="setup-dialog glass-morphism">
+                <div class="setup-dialog glass-morphism" :class="{ 'is-in-room': gameStore.roomId }">
                     <div class="setup-brand">
                         <div class="brand-logo-container">
                             <img src="/images/flag-for-madagascar-svgrepo-com.svg" class="flag-square" />
                             <img src="/images/lemur-madagascar-svgrepo-com.svg" alt="logo" class="lemur-logo-setup" />
                         </div>
-                        <h1>MADAGASCAR</h1>
-                        <span class="brand-sub">ARIARY LUXE EDITION</span>
+                        <div class="brand-text">
+                            <h1>MADAGASCAR</h1>
+                            <span class="brand-sub">ARIARY LUXE EDITION</span>
+                        </div>
                     </div>
                     
-                    <div class="setup-inputs">
-                        <div class="form-group">
-                            <label>VOTRE NOM</label>
-                            <input v-model="playerName" placeholder="Alex le lion..." maxlength="12" />
-                        </div>
-                        <div class="form-group">
-                            <label>ID DE LA SALLE</label>
-                            <div class="input-with-action">
-                                <input v-model="roomId" placeholder="EX: MADA-1" />
-                                <button class="btn-mini-action" @click="generateRoomId" title="Générer un ID">
-                                    <Icon name="fluent-emoji:game-die" />
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="setup-actions">
-                        <button class="btn-primary create" @click="createRoom">CRÉER</button>
-                        <button class="btn-primary join" @click="joinRoom">REJOINDRE</button>
-                    </div>
-
-                    <!-- Active Rooms List -->
-                    <div v-if="gameStore.activeRooms.length > 0 && !gameStore.roomId" class="active-rooms-list">
-                        <div class="rooms-header">SALLES ACTIVES</div>
-                        <div class="rooms-scroll custom-scroll">
-                            <div v-for="room in gameStore.activeRooms" :key="room.id" 
-                                 class="room-item" @click="roomId = room.id; joinRoom()">
-                                <div class="room-id">#{{ room.id }}</div>
-                                <div class="room-players">
-                                    <Icon name="fluent-emoji:busts-in-silhouette" class="user-icon" /> 
-                                    {{ room.playerCount }}/8
+                    <div class="setup-body">
+                        <!-- Left Panel: Form & Settings -->
+                        <div class="setup-panel-left">
+                            <div v-if="!gameStore.roomId" class="setup-inputs">
+                                <div class="form-group">
+                                    <label>VOTRE NOM</label>
+                                    <input v-model="playerName" placeholder="Alex le lion..." maxlength="12" />
+                                </div>
+                                <div class="form-group">
+                                    <label>ID DE LA SALLE</label>
+                                    <div class="input-with-action">
+                                        <input v-model="roomId" placeholder="EX: MADA-1" />
+                                        <button class="btn-mini-action" @click="generateRoomId" title="Générer un ID">
+                                            <Icon name="fluent-emoji:game-die" />
+                                        </button>
+                                    </div>
                                 </div>
                             </div>
-                        </div>
-                    </div>
 
-                    <div v-if="gameStore.roomId" class="room-waiting">
-                        <!-- Waiting for Guest -->
-                        <div v-if="gameStore.isWaitingForApproval" class="guest-waiting-state">
-                            <div class="waiting-spinner"></div>
-                            <h3>DEMANDE EN COURS...</h3>
-                            <p>L'hôte doit vous autoriser à rejoindre la salle <strong>#{{ gameStore.roomId }}</strong>.</p>
-                            <button class="btn-cancel-request" @click="gameStore.quitGame()">ANNULER</button>
+                            <div v-if="!gameStore.roomId" class="setup-actions">
+                                <button class="btn-primary create" @click="createRoom">CRÉER</button>
+                                <button class="btn-primary join" @click="joinRoom">REJOINDRE</button>
+                            </div>
+
+                            <!-- Host Settings for Victory Condition -->
+                            <div v-if="gameStore.roomId && !gameStore.isWaitingForApproval" class="room-settings-panel">
+                                <div class="waiting-divider"><span>PARAMÈTRES</span></div>
+                                
+                                <div v-if="gameStore.isHost" class="host-settings-luxe">
+                                    <div class="setting-item">
+                                        <label>🎯 OBJECTIF</label>
+                                        <select v-model="gameStore.victoryAmount" @change="gameStore.syncGameState" class="luxe-select">
+                                            <option v-for="opt in victoryOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
+                                        </select>
+                                    </div>
+                                    <div class="setting-item">
+                                        <label>🤝 ÉCHANGES</label>
+                                        <select v-model="gameStore.tradeMode" @change="gameStore.syncGameState" class="luxe-select">
+                                            <option v-for="opt in tradeOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
+                                        </select>
+                                    </div>
+                                </div>
+                                <div v-else class="guest-info-box">
+                                    <div class="info-row">
+                                        <span>Objectif:</span>
+                                        <strong>{{ victoryOptions.find(o => o.value === gameStore.victoryAmount)?.label }}</strong>
+                                    </div>
+                                    <div class="info-row">
+                                        <span>Échanges:</span>
+                                        <strong>{{ tradeOptions.find(o => o.value === gameStore.tradeMode)?.label }}</strong>
+                                    </div>
+                                </div>
+
+                                <button v-if="gameStore.players.length >= 2 && gameStore.isHost" class="btn-start pulse" @click="gameStore.gameStarted = true; gameStore.syncGameState()">
+                                    DÉMARRER LA PARTIE 🚀
+                                </button>
+                                <div v-else-if="!gameStore.isHost" class="guest-ready-info">
+                                    Attente du lancement par l'hôte...
+                                </div>
+                                <button class="btn-cancel-session" @click="gameStore.quitGame()">QUITTER LA SALLE</button>
+                                <button v-if="gameStore.isHost" class="btn-delete-room" @click="gameStore.deleteRoom()">SUPPRIMER LA SALLE</button>
+                            </div>
                         </div>
 
-                        <!-- Host View -->
-                        <div v-else>
-                            <div class="waiting-divider"><span>SALLE : {{ gameStore.roomId }}</span></div>
-                            
-                            <!-- Pending Requests Area -->
-                            <div v-if="gameStore.isHost && gameStore.pendingPlayers.length > 0" class="host-requests-box">
-                                <label>NOUVELLES DEMANDES ({{ gameStore.pendingPlayers.length }})</label>
-                                <div class="requests-list">
-                                    <div v-for="p in gameStore.pendingPlayers" :key="p.id" class="request-item">
-                                        <span class="req-name">{{ p.name }}</span>
-                                        <div class="req-btns">
-                                            <button class="btn-approve" @click="gameStore.approvePlayer(p.id)" title="Accepter">
-                                                <Icon name="fluent-emoji:check-mark-button" />
-                                            </button>
-                                            <button class="btn-reject" @click="gameStore.rejectPlayer(p.id)" title="Refuser">
-                                                <Icon name="fluent-emoji:cross-mark-button" />
-                                            </button>
+                        <!-- Right Panel: Players & Lists -->
+                        <div class="setup-panel-right">
+                            <!-- Active Rooms List -->
+                            <div v-if="gameStore.activeRooms.length > 0 && !gameStore.roomId" class="active-rooms-list">
+                                <div class="rooms-header">SALLES ACTIVES</div>
+                                <div class="rooms-scroll custom-scroll">
+                                    <div v-for="room in gameStore.activeRooms" :key="room.id" 
+                                         class="room-item" @click="roomId = room.id; joinRoom()">
+                                        <div class="room-id">#{{ room.id }}</div>
+                                        <div class="room-players">
+                                            <Icon name="fluent-emoji:busts-in-silhouette" class="user-icon" /> 
+                                            {{ room.playerCount }}/8
                                         </div>
                                     </div>
                                 </div>
                             </div>
 
-                            <div class="waiting-players">
-                                <div v-for="p in gameStore.players" :key="p.id" class="p-wait-chip" :style="{ borderColor: p.color }">
-                                    <span class="p-dot" :style="{ background: p.color }"></span>
-                                    <span class="p-name">{{ p.name }}</span>
-                                    <span v-if="p.id === gameStore.hostId" class="host-crown" title="Hôte">
-                                        <Icon name="fluent-emoji:crown" />
-                                    </span>
+                            <div v-if="gameStore.roomId" class="room-waiting">
+                                <!-- Waiting for Guest -->
+                                <div v-if="gameStore.isWaitingForApproval" class="guest-waiting-state">
+                                    <div class="waiting-spinner"></div>
+                                    <h3>DEMANDE EN COURS...</h3>
+                                    <p>L'hôte doit vous autoriser à rejoindre la salle <strong>#{{ gameStore.roomId }}</strong>.</p>
                                 </div>
-                            </div>
 
-                            <!-- Host Settings for Victory Condition -->
-                            <div v-if="gameStore.isHost" class="host-settings-luxe">
-                                <div class="setting-item">
-                                    <label>🎯 OBJECTIF DE LA PARTIE</label>
-                                    <div class="setting-control">
-                                        <select v-model="gameStore.victoryAmount" @change="gameStore.syncGameState" class="luxe-select">
-                                            <option v-for="opt in victoryOptions" :key="opt.value" :value="opt.value">
-                                                {{ opt.label }}
-                                            </option>
-                                        </select>
+                                <!-- Players List -->
+                                <div v-else>
+                                    <div class="waiting-divider"><span>JOUEURS ({{ gameStore.players.length }}/8)</span></div>
+                                    
+                                    <!-- Pending Requests Area -->
+                                    <div v-if="gameStore.isHost && gameStore.pendingPlayers.length > 0" class="host-requests-box">
+                                        <label>DEMANDES EN ATTENTE</label>
+                                        <div class="requests-list">
+                                            <div v-for="p in gameStore.pendingPlayers" :key="p.id" class="request-item">
+                                                <span class="req-name">{{ p.name }}</span>
+                                                <div class="req-btns">
+                                                    <button class="btn-approve" @click="gameStore.approvePlayer(p.id)"><Icon name="fluent-emoji:check-mark-button" /></button>
+                                                    <button class="btn-reject" @click="gameStore.rejectPlayer(p.id)"><Icon name="fluent-emoji:cross-mark-button" /></button>
+                                                </div>
+                                            </div>
+                                        </div>
                                     </div>
-                                    <p class="setting-hint">
-                                        {{ gameStore.victoryAmount === 0 ? 'La partie se termine quand il ne reste qu\'un seul joueur.' : `Le premier joueur à atteindre ${gameStore.victoryAmount} Ar gagne !` }}
-                                    </p>
-                                </div>
-                            </div>
 
-                            <button v-if="gameStore.players.length >= 2 && gameStore.isHost" class="btn-start pulse" @click="gameStore.gameStarted = true; gameStore.syncGameState()">
-                                DÉMARRER LA PARTIE
-                            </button>
-                            <div v-else-if="!gameStore.isHost" class="guest-ready-info">
-                                Attente du lancement par l'hôte...
+                                    <div class="lobby-players-grid">
+                                        <div v-for="p in gameStore.players" :key="p.id" 
+                                             class="lobby-player-card" 
+                                             :style="{ '--p-color': p.color }">
+                                            <div class="p-card-avatar-large" :style="{ background: p.color }">
+                                                {{ getInitials(p.name) }}
+                                                <div v-if="p.id === gameStore.hostId" class="host-badge" title="Hôte">
+                                                    <Icon name="fluent-emoji:crown" />
+                                                </div>
+                                            </div>
+                                            <div class="p-card-info">
+                                                <span class="p-card-name">{{ p.name }}</span>
+                                                <span class="p-card-status">PRÊT</span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -603,8 +636,8 @@ const getOwnerInitials = (tileIdx: number) => {
             </div>
         </transition>
 
-        <!-- Main Game UI -->
-        <div v-if="gameStore.gameStarted && gameStore.isMyPlayerInGame" class="game-interface-new">
+            <!-- Main Game UI -->
+            <div v-if="gameStore.gameStarted && gameStore.isMyPlayerInGame" class="game-interface-new">
             
             <transition name="nav-slide">
                 <div v-if="isMobileMenuOpen" class="mobile-nav-overlay" @click.self="isMobileMenuOpen = false">
@@ -691,6 +724,9 @@ const getOwnerInitials = (tileIdx: number) => {
                                 <span v-if="p.isInJail" class="jail-tag">
                                     <Icon name="fluent-emoji:locked" />
                                 </span>
+                                <span v-if="p.jailCards > 0" class="jail-card-badge" :title="`${p.jailCards} carte(s) de sortie de prison`">
+                                    🎫 {{ p.jailCards }}
+                                </span>
                             </div>
                             <div class="p-card-money">{{ p.money }} <small>Ar</small></div>
                         </div>
@@ -707,8 +743,22 @@ const getOwnerInitials = (tileIdx: number) => {
                     <div class="logs-wrapper">
                         <transition-group name="log-item">
                             <div v-for="(log, idx) in gameStore.logs" :key="log" 
-                                 class="sidebar-log-entry" :class="{ 'newest': idx === 0 }">
-                                {{ log }}
+                                 class="sidebar-log-entry" :class="[
+                                     idx === 0 ? 'newest' : '',
+                                     log.includes('achète') ? 'log-buy' : '',
+                                     log.includes('verse') ? 'log-rent' : '',
+                                     log.includes('prison') ? 'log-jail' : '',
+                                     log.includes('faillite') ? 'log-bankrupt' : '',
+                                     log.includes('DÉPART') ? 'log-go' : '',
+                                     log.includes('construit') ? 'log-build' : '',
+                                     log.includes('Tour de') ? 'log-turn' : '',
+                                     log.includes('DOUBLE') ? 'log-double' : '',
+                                     log.includes('enchèr') || log.includes('DEAL') || log.includes('ACHAT') ? 'log-trade' : '',
+                                     log.includes('hypothéqué') || log.includes('racheté') ? 'log-mortgage' : '',
+                                     log.includes('dette') || log.includes('doit') ? 'log-debt' : ''
+                                 ]">
+                                <span class="log-time">{{ log.substring(0, 5) }}</span>
+                                <span class="log-msg">{{ log.substring(8) }}</span>
                             </div>
                         </transition-group>
                     </div>
@@ -890,6 +940,9 @@ const getOwnerInitials = (tileIdx: number) => {
                                             <button class="btn-dashboard-mini pay" @click="gameStore.payJailFine()" :disabled="gameStore.currentPlayer.money < 50">
                                                 <Icon name="fluent-emoji:money-bag" class="icon" /> PAYER 50 Ar
                                             </button>
+                                            <button v-if="gameStore.currentPlayer.jailCards > 0" class="btn-dashboard-mini card-jail" @click="gameStore.useJailCard()">
+                                                <Icon name="fluent-emoji:triangular-flag" class="icon" /> UTILISER CARTE ({{ gameStore.currentPlayer.jailCards }})
+                                            </button>
                                         </div>
                                     </div>
                                     
@@ -898,6 +951,12 @@ const getOwnerInitials = (tileIdx: number) => {
                                             :disabled="gameStore.isRolling || isAnimatingDice" 
                                             @click="triggerRoll">
                                         <Icon name="fluent-emoji:game-die" class="icon" /> LANCER
+                                    </button>
+
+                                    <button v-if="gameStore.tradeMode === 'always' && !gameStore.hasRolled && gameStore.auction.status === 'idle' && !isTokenMoving" 
+                                            class="btn-dashboard-mini roll trade-btn" 
+                                            @click="gameStore.initiateTrade()">
+                                        <Icon name="fluent-emoji:handshake" class="icon" /> ÉCHANGE
                                     </button>
                                 </template>
                                 
@@ -910,17 +969,18 @@ const getOwnerInitials = (tileIdx: number) => {
                                         <button class="btn-dashboard-mini buy" @click="gameStore.buyProperty" :disabled="gameStore.currentPlayer.money < (gameStore.currentTile?.price ?? 0)">
                                             <Icon name="fluent-emoji:shopping-cart" class="icon" /> {{ gameStore.currentTile?.price }} Ar
                                         </button>
-                                        <button class="btn-dashboard-mini skip" @click="gameStore.nextTurn">
-                                            NON MERCI
+                                        <button class="btn-dashboard-mini skip" @click="gameStore.skipProperty()">
+                                            NON MERCI ⚖️
                                         </button>
                                     </div>
                                 </div>
 
-                                <button v-if="gameStore.hasRolled && !gameStore.canBuyCurrentTile" 
-                                        class="btn-dashboard-mini next" 
-                                        @click="gameStore.nextTurn">
-                                    SUIVANT <Icon name="fluent-emoji:right-arrow" class="icon" />
-                                </button>
+                                <div v-if="gameStore.hasRolled && !gameStore.canBuyCurrentTile" class="buy-actions-group">
+                                    <button class="btn-dashboard-mini next" 
+                                            @click="gameStore.nextTurn">
+                                        SUIVANT <Icon name="fluent-emoji:right-arrow" class="icon" />
+                                    </button>
+                                </div>
                             </div>
 
                             <div class="dash-right mobile-room-hide">
@@ -1032,7 +1092,7 @@ const getOwnerInitials = (tileIdx: number) => {
 
             <!-- Victory Modal -->
             <transition name="pop">
-                <div v-if="showVictoryModal && gameStore.winner" class="modal-overlay victory-overlay">
+                <div v-if="showVictoryModal && gameStore.winner" class="modal-overlay victory-overlay" @click.self="showVictoryModal = false">
                         <div class="victory-card animate-pop-in">
                         <div class="victory-confetti">
                             <Icon name="fluent-emoji:party-popper" />
@@ -1070,7 +1130,7 @@ const getOwnerInitials = (tileIdx: number) => {
 
             <!-- Auction / Trade Modal -->
             <transition name="slideright">
-                <div v-if="gameStore.auction.status !== 'idle' && !isTokenMoving" class="auction-overlay">
+                <div v-if="gameStore.auction.status !== 'idle' && !isTokenMoving" class="auction-overlay" @click.self="gameStore.cancelAuction()">
                     <div class="auction-modal">
                         <div class="auction-header">
                             <Icon name="fluent-emoji:handshake" class="a-icon" />
@@ -1106,9 +1166,16 @@ const getOwnerInitials = (tileIdx: number) => {
                             <!-- If I am the initiator: wait for offers -->
                             <div v-if="gameStore.auction.initiatorId === gameStore.myPlayerId" class="offers-list">
                                 <h3>OFFRES REÇUES :</h3>
-                                <div v-for="offer in gameStore.auction.offers" :key="offer.playerId" class="offer-row">
+                                <div v-for="offer in gameStore.auction.offers" :key="offer.playerId" class="offer-row complex-offer">
                                     <div class="offerer-name">{{ gameStore.players.find(p => p.id === offer.playerId)?.name }}</div>
-                                    <div class="offered-item">PROPOSE : {{ gameStore.board.find(t => t.id === offer.propertyId)?.name }}</div>
+                                    <div class="offered-items">
+                                        <div v-if="offer.propertyId" class="o-prop">
+                                            <Icon name="fluent-emoji:house" /> {{ gameStore.board.find(t => t.id === offer.propertyId)?.name }}
+                                        </div>
+                                        <div v-if="offer.money > 0" class="o-money">
+                                            <Icon name="fluent-emoji:money-bag" /> +{{ offer.money }} Ar
+                                        </div>
+                                    </div>
                                     <button class="btn-accept-offer" @click="gameStore.acceptTrade(offer)">ACCEPTER</button>
                                 </div>
                                 <div v-if="gameStore.auction.offers.length === 0" class="no-offers">Aucune offre pour le moment...</div>
@@ -1118,16 +1185,45 @@ const getOwnerInitials = (tileIdx: number) => {
                             <!-- If I am an observer: make an offer -->
                             <div v-else class="make-offer-section">
                                 <p>Que proposez-vous en échange ?</p>
-                                <div class="props-selection-grid">
-                                    <div v-for="prop in myProperties" :key="prop.id" 
-                                         class="prop-bid-card" 
-                                         :class="{ selected: gameStore.auction.offers.find(o => o.playerId === gameStore.myPlayerId && o.propertyId === prop.id) }"
-                                         @click="gameStore.proposeTrade(prop.id)">
-                                        <div class="p-color" :style="{ background: prop.color || '#334155' }"></div>
-                                        <div class="p-name">{{ prop.name }}</div>
+                                
+                                <div class="complex-trade-builder">
+                                    <div class="trade-props-scroll">
+                                        <div class="props-selection-grid">
+                                            <div class="prop-bid-card none-card"
+                                                 :class="{ selected: selectedTradePropertyId === null }"
+                                                 @click="selectedTradePropertyId = null">
+                                                <div class="p-color" style="background: transparent; border: 1px dashed rgba(255,255,255,0.3)"></div>
+                                                <div class="p-name">Rien / Cash Uniquement</div>
+                                            </div>
+                                            <div v-for="prop in myProperties" :key="prop.id" 
+                                                 class="prop-bid-card" 
+                                                 :class="{ selected: selectedTradePropertyId === prop.id }"
+                                                 @click="selectedTradePropertyId = prop.id">
+                                                <div class="p-color" :style="{ background: prop.color || '#334155' }"></div>
+                                                <div class="p-name">{{ prop.name }}</div>
+                                            </div>
+                                        </div>
                                     </div>
+                                    
+                                    <div class="trade-money-input">
+                                        <label>+ Ajouter de l'argent ? (Max: {{ gameStore.currentPlayer.money }} Ar)</label>
+                                        <div class="money-stepper">
+                                            <button @click="tradeMoneyOffer = Math.max(0, tradeMoneyOffer - 50)">-50</button>
+                                            <input type="number" v-model="tradeMoneyOffer" min="0" :max="gameStore.currentPlayer.money" />
+                                            <button @click="tradeMoneyOffer = Math.min(gameStore.currentPlayer.money, tradeMoneyOffer + 50)">+50</button>
+                                        </div>
+                                    </div>
+                                    
+                                    <button class="btn-submit-offer" 
+                                            :disabled="selectedTradePropertyId === null && tradeMoneyOffer <= 0"
+                                            @click="gameStore.proposeTrade(selectedTradePropertyId, tradeMoneyOffer)">
+                                        ENVOYER L'OFFRE
+                                    </button>
                                 </div>
-                                <p class="waiting-txt">En attente de la décision de {{ gameStore.players.find(p => p.id === gameStore.auction.initiatorId)?.name }}...</p>
+                                
+                                <p class="waiting-txt" v-if="gameStore.auction.offers.find(o => o.playerId === gameStore.myPlayerId)">
+                                    ✅ Offre envoyée. En attente de la décision de {{ gameStore.players.find(p => p.id === gameStore.auction.initiatorId)?.name }}...
+                                </p>
                             </div>
                         </div>
 
@@ -1142,7 +1238,7 @@ const getOwnerInitials = (tileIdx: number) => {
 
             <!-- Bank Auction Modal -->
             <transition name="slideright">
-                <div v-if="gameStore.bankAuction && gameStore.bankAuction.status === 'bidding'" class="auction-overlay">
+                <div v-if="gameStore.bankAuction && gameStore.bankAuction.status === 'bidding'" class="auction-overlay" @click.self="gameStore.withdrawBankAuction()">
                     <div class="auction-modal">
                         <div class="auction-header">
                             <Icon name="fluent-emoji:gavel" class="a-icon" />
@@ -1158,7 +1254,7 @@ const getOwnerInitials = (tileIdx: number) => {
                                         <span>{{ gameStore.board.find(t => t.id === gameStore.bankAuction.propertyId)?.name }}</span>
                                     </div>
                                     <div class="current-bid" style="background: rgba(0,0,0,0.2); padding: 15px; border-radius: 10px;">
-                                        <small style="color:#fbbf24; font-weight:800; letter-spacing:1px;">OFFRE ACTUELLE :</small>
+                                        <small style="color:#10b981; font-weight:800; letter-spacing:1px;">OFFRE ACTUELLE :</small>
                                         <div style="font-size: 1.8rem; font-weight: 950; color: white;">
                                            {{ gameStore.bankAuction.currentBid }} Ar
                                         </div>
@@ -1172,21 +1268,28 @@ const getOwnerInitials = (tileIdx: number) => {
                                 </div>
                             </div>
                             
+                            
                             <div v-if="gameStore.bankAuction.activeBidders.includes(gameStore.myPlayerId)" class="offers-list">
                                 <div v-if="gameStore.bankAuction.highestBidderId === gameStore.myPlayerId" class="waiting-txt" style="text-align:center;">
-                                    Vous avez l'enchère la plus haute.
+                                    ✅ Vous avez l'enchère la plus haute. En attente des autres...
                                 </div>
                                 <div v-else class="buy-actions-group" style="display: flex; flex-direction: column; gap: 10px;">
+                                    <div style="text-align:center; font-size: 0.8rem; color: #94a3b8; margin-bottom: 5px;">
+                                        💰 Votre solde : <strong style="color: #10b981;">{{ gameStore.players.find(p => p.id === gameStore.myPlayerId)?.money || 0 }} Ar</strong>
+                                    </div>
                                     <div style="display: flex; gap: 10px; width: 100%;">
-                                        <button class="btn-dashboard-mini roll" @click="gameStore.bidBankAuction(10)" :disabled="gameStore.currentPlayer.money < gameStore.bankAuction.currentBid + 10" style="flex:1; justify-content:center;">
+                                        <button class="btn-dashboard-mini roll" @click="gameStore.bidBankAuction(10)" :disabled="(gameStore.players.find(p => p.id === gameStore.myPlayerId)?.money || 0) < gameStore.bankAuction.currentBid + 10" style="flex:1; justify-content:center;">
                                             <Icon name="fluent-emoji:money-bag" /> +10 Ar
                                         </button>
-                                        <button class="btn-dashboard-mini roll" @click="gameStore.bidBankAuction(50)" :disabled="gameStore.currentPlayer.money < gameStore.bankAuction.currentBid + 50" style="flex:1; justify-content:center;">
+                                        <button class="btn-dashboard-mini roll" @click="gameStore.bidBankAuction(50)" :disabled="(gameStore.players.find(p => p.id === gameStore.myPlayerId)?.money || 0) < gameStore.bankAuction.currentBid + 50" style="flex:1; justify-content:center;">
                                             <Icon name="fluent-emoji:money-bag" /> +50 Ar
+                                        </button>
+                                        <button class="btn-dashboard-mini roll" @click="gameStore.bidBankAuction(100)" :disabled="(gameStore.players.find(p => p.id === gameStore.myPlayerId)?.money || 0) < gameStore.bankAuction.currentBid + 100" style="flex:1; justify-content:center;">
+                                            <Icon name="fluent-emoji:money-bag" /> +100
                                         </button>
                                     </div>
                                     <button class="btn-dashboard-mini skip" @click="gameStore.withdrawBankAuction()" style="width: 100%; justify-content:center;">
-                                        SE COUCHER
+                                        SE COUCHER ❌
                                     </button>
                                 </div>
                             </div>
@@ -1202,9 +1305,53 @@ const getOwnerInitials = (tileIdx: number) => {
                 </div>
             </transition>
 
+            <!-- Debt Resolution Modal -->
+            <transition name="pop">
+                <div v-if="gameStore.debt && gameStore.debt.playerId === gameStore.myPlayerId" class="modal-overlay debt-overlay" @click.self="gameStore.forceDeclareBankruptcy()">
+                    <div class="auction-modal" style="border-color: #ef4444;">
+                        <div class="auction-header">
+                            <Icon name="fluent-emoji:warning" class="a-icon" />
+                            <h2 style="color: #ef4444;">DETTE !</h2>
+                            <p>Vous devez <strong style="color:#ef4444;">{{ gameStore.debt.amount }} Ar</strong>. Vendez des biens pour payer !</p>
+                            <div style="margin-top: 10px; font-size: 1.4rem; font-weight: 950;" :style="{ color: gameStore.currentPlayer.money >= 0 ? '#10b981' : '#ef4444' }">
+                                Solde : {{ gameStore.currentPlayer.money }} Ar
+                            </div>
+                        </div>
+                        
+                        <div class="auction-body">
+                            <div class="props-selection-grid">
+                                <div v-for="prop in gameStore.board.filter(t => t.ownerId === gameStore.myPlayerId)" :key="prop.id" 
+                                     class="prop-bid-card debt-prop-card">
+                                    <div class="p-color" :style="{ background: prop.color || '#334155' }"></div>
+                                    <div class="p-name" style="font-size: 0.65rem; padding: 4px;">{{ prop.name }}</div>
+                                    <div class="debt-prop-actions">
+                                        <button v-if="!prop.isMortgaged && canMortgageOn(prop.id)" 
+                                                class="debt-action-btn mortgage" 
+                                                @click="gameStore.mortgageProperty(prop.id)">
+                                            📋 {{ prop.mortgageValue }} Ar
+                                        </button>
+                                        <button v-if="(prop.houses || 0) > 0 && canSellOn(prop.id)" 
+                                                class="debt-action-btn sell" 
+                                                @click="gameStore.sellHouse(prop.id)">
+                                            🏠 -1 (+{{ (prop.housePrice || 0) / 2 }})
+                                        </button>
+                                        <span v-if="prop.isMortgaged" class="debt-badge">HYPOTHÉQUÉ</span>
+                                    </div>
+                                </div>
+                            </div>
+                            
+                            <button class="btn-cancel-auction" style="border-color: #ef4444; color: #ef4444; margin-top: 20px;" 
+                                    @click="gameStore.forceDeclareBankruptcy()">
+                                💀 DÉCLARER FAILLITE
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </transition>
+
             <!-- Chance/Chest Modal with Flip Effect -->
             <transition name="pop">
-                <div v-if="showCardModal" class="modal-overlay">
+                <div v-if="showCardModal && gameStore.currentCardText" class="modal-overlay" @click.self="gameStore.dismissCard()">
                     <div class="card-flip-container" :class="{ 'is-flipped': isCardFlipped }">
                         <div class="card-inner">
                             <!-- Back (Hidden Content) -->
@@ -1217,12 +1364,13 @@ const getOwnerInitials = (tileIdx: number) => {
                             <!-- Front (Revealed Content) -->
                             <div class="card-face front-face">
                                 <div class="card-brand" :style="{ borderColor: gameStore.currentCardType === 'chance' ? '#f59e0b' : '#3b82f6' }">
-                                    {{ gameStore.currentCardType === 'chance' ? 'CHANCE' : 'CAISSE DE COMMUNAUTÉ' }}
+                                    {{ gameStore.currentCardType === 'chance' ? 'CHANCE' : 'TRÉSOR DE PIRATE' }}
                                 </div>
                                 <div class="card-body">
-                                    <p>{{ gameStore.currentCardText }}</p>
+                                    <p v-if="gameStore.currentCardText">{{ gameStore.currentCardText }}</p>
+                                    <p v-else class="loading-card">Chargement du destin...</p>
                                 </div>
-                                <button class="btn-card-ok" @click="gameStore.dismissCard()">D'ACCORD</button>
+                                <button v-if="gameStore.currentCardText" class="btn-card-ok" @click="gameStore.dismissCard()">D'ACCORD</button>
                             </div>
                         </div>
                     </div>
@@ -1266,7 +1414,7 @@ const getOwnerInitials = (tileIdx: number) => {
     display: block;
     font-size: 0.65rem;
     font-weight: 950;
-    color: #fbbf24;
+    color: #f8fafc;
     letter-spacing: 2px;
     margin-bottom: 10px;
 }
@@ -1284,7 +1432,7 @@ const getOwnerInitials = (tileIdx: number) => {
     transition: 0.3s;
 }
 .luxe-select:focus {
-    border-color: #fbbf24;
+    border-color: #ef4444;
     box-shadow: 0 0 15px rgba(251, 191, 36, 0.2);
 }
 .setting-hint {
@@ -1299,7 +1447,7 @@ const getOwnerInitials = (tileIdx: number) => {
     padding-left: 15px !important;
 }
 .goal-val {
-    color: #fbbf24 !important;
+    color: #10b981 !important;
 }
 
 /* Victory Overlay & Card */
@@ -1310,7 +1458,7 @@ const getOwnerInitials = (tileIdx: number) => {
 }
 .victory-card {
     background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
-    border: 2px solid #fbbf24;
+    border: 2px solid #10b981;
     border-radius: 30px;
     padding: 40px;
     text-align: center;
@@ -1326,7 +1474,7 @@ const getOwnerInitials = (tileIdx: number) => {
     animation: bounce 2s infinite;
     display: flex;
     justify-content: center;
-    color: #fbbf24;
+    color: #10b981;
 }
 .winner-avatar {
     width: 80px;
@@ -1343,7 +1491,7 @@ const getOwnerInitials = (tileIdx: number) => {
     box-shadow: 0 10px 20px rgba(0,0,0,0.3);
 }
 .victory-header h2 {
-    color: #fbbf24;
+    color: #ef4444;
     font-size: 1.2rem;
     font-weight: 950;
     letter-spacing: 4px;
@@ -1390,10 +1538,10 @@ const getOwnerInitials = (tileIdx: number) => {
 .v-stat span {
     font-size: 1.5rem;
     font-weight: 950;
-    color: #fbbf24;
+    color: #10b981;
 }
 .btn-victory-exit {
-    background: #fbbf24;
+    background: #10b981;
     color: #0f172a;
     border: none;
     padding: 15px 40px;
@@ -1437,46 +1585,129 @@ const getOwnerInitials = (tileIdx: number) => {
     background: radial-gradient(circle at center, #1e293b 0%, #0f172a 100%);
 }
 .setup-dialog {
-    width: 480px; padding: 50px; border-radius: 40px; text-align: center;
+    width: 90%; max-width: 480px; padding: 40px; border-radius: 40px; text-align: center;
     box-shadow: 0 40px 120px rgba(0,0,0,0.6); border: 1px solid rgba(255,255,255,0.1);
+    transition: all 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+    background: rgba(15, 23, 42, 0.85); backdrop-filter: blur(20px);
+    max-height: 85vh; display: flex; flex-direction: column; overflow: hidden;
+}
+/* Expand width if joined in room OR if active rooms list is visible */
+.setup-dialog.is-in-room, .setup-dialog:has(.active-rooms-list) { max-width: 850px; text-align: left; min-width: 400px; }
+.setup-dialog.is-in-room { max-width: 1000px; height: 80vh; }
+.setup-brand { display: flex; align-items: center; justify-content: center; gap: 20px; margin-bottom: 25px; flex-shrink: 0; width: 100%; }
+.is-in-room .setup-brand { 
+    justify-content: space-between; margin-bottom: 25px; padding-bottom: 20px; 
+    border-bottom: 1px solid rgba(255,255,255,0.1); 
 }
 .brand-icon { 
-    font-size: 5rem; margin-bottom: 25px; 
-    filter: drop-shadow(0 0 20px rgba(251, 191, 36, 0.3));
-    display: flex; justify-content: center; color: #fbbf24;
+    font-size: 3.5rem; color: #ef4444;
+    filter: drop-shadow(0 0 20px rgba(239, 68, 68, 0.3));
 }
-.setup-brand h1 { font-size: 3rem; font-weight: 950; letter-spacing: -2px; margin: 0; line-height: 1; }
-.brand-sub { font-size: 0.9rem; letter-spacing: 6px; color: #fbbf24; font-weight: 900; margin-top: 5px; display: block; }
+.is-in-room .brand-logo-container { width: 50px; height: 50px; }
+.setup-brand h1 { font-size: 2rem; font-weight: 950; letter-spacing: -1px; margin: 0; line-height: 1; }
+.brand-sub { font-size: 0.7rem; letter-spacing: 3px; color: #10b981; font-weight: 900; opacity: 0.8; }
+.brand-text { display: flex; flex-direction: column; justify-content: center; }
+.setup-brand:not(.is-in-room) .brand-text { text-align: center; }
+.is-in-room .brand-text { text-align: left; }
 
-.setup-inputs { margin: 40px 0; display: flex; flex-direction: column; gap: 20px; }
+.setup-body { display: flex; gap: 30px; overflow: hidden; flex: 1; }
+.setup-panel-left { width: 320px; flex-shrink: 0; display: flex; flex-direction: column; gap: 20px; overflow-y: auto; padding-right: 15px; border-right: 1px solid rgba(255,255,255,0.05); }
+.setup-panel-right { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-y: auto; padding-right: 5px; }
+
+.lobby-players-grid { 
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); 
+    gap: 15px; padding: 10px 0;
+}
+.lobby-player-card {
+    background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.05);
+    border-radius: 20px; padding: 20px; text-align: center;
+    transition: all 0.3s; display: flex; flex-direction: column; align-items: center; gap: 12px;
+    position: relative; overflow: hidden;
+}
+.lobby-player-card:hover { 
+    background: rgba(255,255,255,0.05); transform: translateY(-3px); 
+    border-color: var(--p-color); box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+}
+.p-card-avatar-large {
+    width: 64px; height: 64px; border-radius: 20px; border: 3px solid white;
+    display: flex; align-items: center; justify-content: center;
+    font-weight: 950; font-size: 1.5rem; color: white;
+    box-shadow: 0 10px 20px rgba(0,0,0,0.3); position: relative;
+}
+.host-badge {
+    position: absolute; top: -8px; right: -8px; background: #ef4444; color: white;
+    width: 24px; height: 24px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+    font-size: 0.8rem; border: 2px solid white; box-shadow: 0 2px 5px rgba(0,0,0,0.3);
+}
+.p-card-info { display: flex; flex-direction: column; gap: 2px; }
+.p-card-name { font-weight: 800; font-size: 1rem; color: #f8fafc; }
+.p-card-status { font-size: 0.65rem; font-weight: 900; color: #06b6d4; letter-spacing: 1px; }
+
+.is-in-room .setup-inputs { margin: 0; }
+.setup-inputs { margin: 30px 0; display: flex; flex-direction: column; gap: 15px; }
 .form-group { text-align: left; }
-.form-group label { font-size: 0.75rem; font-weight: 950; color: #64748b; margin-left: 12px; margin-bottom: 10px; display: block; letter-spacing: 1px; }
+.form-group label { font-size: 0.7rem; font-weight: 950; color: #64748b; margin-left: 12px; margin-bottom: 8px; display: block; letter-spacing: 1px; }
 .form-group input { 
     width: 100%; background: rgba(0,0,0,0.4); border: 2px solid rgba(255,255,255,0.05);
-    padding: 18px 25px; border-radius: 18px; color: white; font-size: 1.15rem; font-weight: 600;
+    padding: 15px 20px; border-radius: 15px; color: white; font-size: 1rem; font-weight: 600;
     transition: all 0.3s;
 }
-.form-group input:focus { outline: none; border-color: #3b82f6; background: rgba(59, 130, 246, 0.05); }
+.form-group input:focus { outline: none; border-color: #10b981; background: rgba(16, 185, 129, 0.05); }
 
 .setup-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; }
-.btn-primary { padding: 20px; border-radius: 18px; border: none; font-weight: 950; cursor: pointer; color: white; transition: all 0.3s; font-size: 1rem; }
-.btn-primary.create { background: #3b82f6; box-shadow: 0 10px 25px rgba(59, 130, 246, 0.3); }
-.btn-primary.join { background: #64748b; box-shadow: 0 10px 25px rgba(100, 116, 139, 0.2); }
+.btn-primary { padding: 18px; border-radius: 18px; border: none; font-weight: 950; cursor: pointer; color: white; transition: all 0.3s; font-size: 0.95rem; }
+.btn-primary.create { background: #10b981; box-shadow: 0 10px 20px rgba(16, 185, 129, 0.2); }
+.btn-primary.join { background: #6366f1; box-shadow: 0 10px 20px rgba(99, 102, 241, 0.2); }
 .btn-primary:hover { transform: translateY(-3px); filter: brightness(1.1); }
 
-.room-waiting { margin-top: 35px; animation: slideUpFade 0.5s both; }
-.waiting-divider { margin: 25px 0; font-size: 0.8rem; font-weight: 900; color: #fbbf24; letter-spacing: 3px; }
-.waiting-players { display: flex; justify-content: center; flex-wrap: wrap; gap: 12px; margin-bottom: 25px; }
-.p-wait-chip { border: 2px solid; padding: 10px 20px; border-radius: 35px; display: flex; align-items: center; gap: 10px; font-weight: 800; background: rgba(255,255,255,0.03); }
-.p-dot { width: 12px; height: 12px; border-radius: 50%; box-shadow: 0 0 10px currentColor; }
-.btn-start { width: 100%; padding: 22px; border-radius: 20px; background: #fbbf24; color: black; font-weight: 950; font-size: 1.3rem; cursor: pointer; box-shadow: 0 15px 35px rgba(251, 191, 36, 0.3); }
+.room-settings-panel { display: flex; flex-direction: column; gap: 20px; }
+.waiting-divider { margin: 15px 0; font-size: 0.75rem; font-weight: 900; color: #64748b; letter-spacing: 2px; border-bottom: 1px solid rgba(255,255,255,0.05); padding-bottom: 10px; text-transform: uppercase; }
+.waiting-players { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 20px; }
+.btn-start { width: 100%; padding: 18px; border-radius: 18px; background: #10b981; color: white; font-weight: 950; font-size: 1.1rem; cursor: pointer; box-shadow: 0 10px 25px rgba(16, 185, 129, 0.3); border: none; margin-top: 10px; }
+.btn-cancel-session { width: 100%; padding: 12px; background: transparent; border: 1px solid rgba(255,255,255,0.1); color: #64748b; border-radius: 12px; font-weight: 800; cursor: pointer; font-size: 0.8rem; margin-top: 5px; transition: 0.3s; }
+.btn-cancel-session:hover { color: #ef4444; border-color: #ef4444; background: rgba(239, 68, 68, 0.05); }
+
+.btn-delete-room { width: 100%; padding: 12px; background: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.2); color: #ef4444; border-radius: 12px; font-weight: 800; cursor: pointer; font-size: 0.8rem; margin-top: 5px; transition: 0.3s; }
+.btn-delete-room:hover { background: #ef4444; color: white; }
+
+.guest-info-box { background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.05); border-radius: 18px; padding: 20px; display: flex; flex-direction: column; gap: 10px; }
+.info-row { display: flex; justify-content: space-between; font-size: 0.9rem; }
+.info-row span { color: #64748b; font-weight: 700; }
+.info-row strong { color: #10b981; font-weight: 900; }
+
+.active-rooms-list { margin-top: 0; text-align: left; }
+.rooms-header { font-weight: 950; font-size: 0.7rem; color: #06b6d4; letter-spacing: 2px; margin-bottom: 12px; }
+.rooms-scroll { max-height: 200px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-right: 5px; }
+.room-item { background: rgba(255,255,255,0.03); padding: 12px 18px; border-radius: 15px; display: flex; justify-content: space-between; align-items: center; cursor: pointer; transition: 0.2s; border: 1px solid transparent; }
+.room-item:hover { background: rgba(59, 130, 246, 0.1); border-color: rgba(59, 130, 246, 0.3); }
+.room-id { font-weight: 900; color: #fff; font-size: 1rem; }
+.room-players { font-weight: 800; color: #64748b; font-size: 0.85rem; display: flex; align-items: center; gap: 6px; }
+
+/* Responsive adjustments */
+@media (max-width: 900px) {
+    .setup-dialog.is-in-room { width: 95%; max-height: 90vh; padding: 30px; height: auto; }
+    .setup-body { flex-direction: column; gap: 30px; overflow-y: visible; flex: none; }
+    .setup-panel-left, .setup-panel-right { width: 100%; border-right: none; padding-right: 0; }
+    .setup-dialog { overflow-y: auto; } /* Allow whole dialog to scroll on mobile */
+}
+
+@media (max-width: 600px) {
+    .setup-dialog { padding: 25px; border-radius: 30px; }
+    .setup-brand { flex-direction: column; gap: 10px; margin-bottom: 25px; }
+    .setup-brand h1 { font-size: 2rem; }
+    .brand-sub { font-size: 0.65rem; letter-spacing: 2px; }
+    .brand-text { text-align: center; }
+    .form-group input { padding: 15px 20px; font-size: 1rem; }
+    .btn-primary { padding: 16px; font-size: 0.9rem; }
+    .btn-start { padding: 16px; font-size: 1rem; }
+}
 
 /* --- GAME INTERFACE LAYOUT --- */
 .game-interface-new { display: flex; height: 100vh; width: 100vw; background: #0f172a; }
 
 .side-panel-new { 
     width: 320px; height: 100%; display: flex; flex-direction: column; padding: 25px;
-    background: rgba(15, 23, 42, 0.8); backdrop-filter: blur(25px);
+    background: rgba(15, 23, 42, 0.6); backdrop-filter: blur(12px);
     border-right: 1px solid rgba(255, 255, 255, 0.1); z-index: 100;
 }
 
@@ -1508,7 +1739,7 @@ const getOwnerInitials = (tileIdx: number) => {
 .header-logo-box {
     background: transparent; padding: 0; display: flex; align-items: center; justify-content: center;
 }
-.header-lemur { width: 28px; height: auto; filter: drop-shadow(0 0 5px rgba(251, 191, 36, 0.3)); }
+.header-lemur { width: 28px; height: auto; filter: drop-shadow(0 0 5px rgba(239, 68, 68, 0.3)); }
 
 .header-info-box {
     flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
@@ -1524,11 +1755,11 @@ const getOwnerInitials = (tileIdx: number) => {
 .header-room-box .room-code { font-weight: 950; font-size: 0.75rem; color: #94a3b8; }
 
 .status-header.my-turn .header-lemur { 
-    filter: drop-shadow(0 0 10px #fbbf24);
+    filter: drop-shadow(0 0 10px #8b5cf6);
     animation: pulse-gold 2s infinite;
 }
-.status-header.my-turn .turn-indicator { color: #fbbf24; opacity: 1; }
-.status-header.my-turn .room-code { color: #fbbf24; }
+.status-header.my-turn .turn-indicator { color: #8b5cf6; opacity: 1; }
+.status-header.my-turn .room-code { color: #8b5cf6; }
 
 @keyframes pulse-gold {
     0% { transform: scale(1); }
@@ -1549,14 +1780,19 @@ const getOwnerInitials = (tileIdx: number) => {
     display: flex; align-items: center; gap: 12px; padding: 10px; border-radius: 18px; 
     background: rgba(255,255,255,0.03); border: 1px solid transparent; transition: 0.3s cubic-bezier(0.4, 0, 0.2, 1);
 }
-.player-card-luxe.active { border-color: #fbbf24; background: rgba(251, 191, 36, 0.1); transform: translateX(5px); }
+.player-card-luxe.active { border-color: #10b981; background: rgba(16, 185, 129, 0.1); transform: translateX(5px); }
 .p-card-avatar { width: 38px; height: 38px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-weight: 950; font-size: 1.1rem; border: 2px solid white; box-shadow: 0 5px 10px rgba(0,0,0,0.4); letter-spacing: 1px; }
 .p-card-top .name { font-weight: 800; font-size: 1rem; color: #f1f5f9; }
-.p-card-money { font-weight: 950; font-size: 1.1rem; color: #fbbf24; margin-top: 1px; }
+.p-card-money { font-weight: 950; font-size: 1.1rem; color: #10b981; margin-top: 1px; }
 
 .jail-tag { 
     background: #ef4444; color: white; padding: 4px; border-radius: 6px; 
     font-size: 0.9rem; display: flex; align-items: center; justify-content: center;
+}
+.jail-card-badge {
+    background: rgba(59, 130, 246, 0.2); color: #60a5fa; padding: 2px 6px; border-radius: 6px;
+    font-size: 0.7rem; font-weight: 900; display: flex; align-items: center; gap: 3px;
+    border: 1px solid rgba(59, 130, 246, 0.3);
 }
 
 .sidebar-logs-container { 
@@ -1566,15 +1802,40 @@ const getOwnerInitials = (tileIdx: number) => {
 .log-heading { font-size: 0.75rem; font-weight: 950; color: #64748b; margin-bottom: 12px; letter-spacing: 2px; }
 .logs-wrapper { display: flex; flex-direction: column; gap: 10px; }
 .sidebar-log-entry { 
-    font-size: 0.85rem; color: rgba(255,255,255,0.8); font-weight: 500; font-style: italic;
-    padding: 10px 0; border-bottom: 1px solid rgba(255,255,255,0.05);
-    line-height: 1.4;
+    font-size: 0.78rem; color: rgba(255,255,255,0.7); font-weight: 500;
+    padding: 8px 10px; border-bottom: 1px solid rgba(255,255,255,0.04);
+    line-height: 1.5; display: flex; gap: 8px; align-items: flex-start;
+    border-left: 3px solid transparent; border-radius: 0 8px 8px 0;
+    background: transparent; transition: all 0.3s;
 }
+.log-time { 
+    font-size: 0.65rem; color: #475569; font-weight: 800; min-width: 38px; 
+    flex-shrink: 0; padding-top: 1px; font-family: monospace;
+}
+.log-msg { flex: 1; word-break: break-word; }
 .sidebar-log-entry.newest { 
-    color: #fbbf24; font-weight: 800; font-style: normal; 
-    border-bottom-color: rgba(251, 191, 36, 0.3); font-size: 0.95rem;
-    text-shadow: 0 0 10px rgba(251, 191, 36, 0.2);
+    color: #f1f5f9; font-weight: 700; font-size: 0.82rem;
+    background: rgba(255,255,255,0.04);
 }
+/* Type-based color accents */
+.sidebar-log-entry.log-turn { border-left-color: #6366f1; } 
+.sidebar-log-entry.log-turn .log-time { color: #818cf8; }
+.sidebar-log-entry.log-buy { border-left-color: #10b981; background: rgba(16, 185, 129, 0.05); }
+.sidebar-log-entry.log-buy .log-msg { color: #6ee7b7; }
+.sidebar-log-entry.log-rent { border-left-color: #ef4444; background: rgba(239, 68, 68, 0.05); }
+.sidebar-log-entry.log-rent .log-msg { color: #fca5a5; }
+.sidebar-log-entry.log-jail { border-left-color: #f59e0b; background: rgba(245, 158, 11, 0.04); }
+.sidebar-log-entry.log-go { border-left-color: #22d3ee; }
+.sidebar-log-entry.log-go .log-msg { color: #a5f3fc; }
+.sidebar-log-entry.log-build { border-left-color: #8b5cf6; background: rgba(139, 92, 246, 0.05); }
+.sidebar-log-entry.log-double { border-left-color: #ef4444; }
+.sidebar-log-entry.log-double .log-msg { color: #fde68a; font-weight: 700; }
+.sidebar-log-entry.log-bankrupt { border-left-color: #ef4444; background: rgba(239, 68, 68, 0.08); }
+.sidebar-log-entry.log-bankrupt .log-msg { color: #fca5a5; font-weight: 800; }
+.sidebar-log-entry.log-trade { border-left-color: #a855f7; background: rgba(168, 85, 247, 0.05); }
+.sidebar-log-entry.log-mortgage { border-left-color: #64748b; }
+.sidebar-log-entry.log-debt { border-left-color: #ef4444; }
+.sidebar-log-entry.log-debt .log-msg { color: #fca5a5; }
 
 .quick-props h3 { font-size: 0.75rem; font-weight: 950; color: #64748b; margin-bottom: 12px; letter-spacing: 2px; }
 .props-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; max-height: 250px; overflow-y: auto; padding-bottom: 20px; }
@@ -1619,8 +1880,8 @@ const getOwnerInitials = (tileIdx: number) => {
     padding: 12px;
     margin: 10px 0;
     background: rgba(251, 191, 36, 0.1);
-    border: 1px dashed #fbbf24;
-    color: #fbbf24;
+    border: 1px dashed #10b981;
+    color: #10b981;
     font-weight: 950;
     font-size: 0.8rem;
     border-radius: 12px;
@@ -1629,7 +1890,7 @@ const getOwnerInitials = (tileIdx: number) => {
     transition: all 0.3s;
 }
 .btn-toggle-info-mobile:hover {
-    background: #fbbf24;
+    background: #10b981;
     color: black;
 }
 
@@ -1801,7 +2062,7 @@ const getOwnerInitials = (tileIdx: number) => {
     color: #64748b; font-weight: 800; font-size: 0.9rem; letter-spacing: 1px;
 }
 .wait-p-info { display: flex; align-items: center; gap: 15px; }
-.wait-dot { width: 8px; height: 8px; background: #fbbf24; border-radius: 50%; box-shadow: 0 0 10px #fbbf24; animation: pulse 1.5s infinite; }
+.wait-dot { width: 8px; height: 8px; background: #10b981; border-radius: 50%; box-shadow: 0 0 10px #10b981; animation: pulse 1.5s infinite; }
 
 .btn-dashboard-mini {
     border: none; padding: 10px 25px; border-radius: 12px; font-weight: 950; 
@@ -1812,8 +2073,8 @@ const getOwnerInitials = (tileIdx: number) => {
 .btn-dashboard-mini:active { transform: scale(0.98); }
 .btn-dashboard-mini:disabled { opacity: 0.3; filter: grayscale(1); cursor: not-allowed; }
 
-.btn-dashboard-mini.roll { background: #3b82f6; color: white; }
-.btn-dashboard-mini.buy { background: #fbbf24; color: black; }
+.btn-dashboard-mini.roll { background: #8b5cf6; color: white; }
+.btn-dashboard-mini.buy { background: #10b981; color: white; }
 .btn-dashboard-mini.skip { background: rgba(255,255,255,0.05); color: #94a3b8; border: 1px solid rgba(255,255,255,0.1); }
 .btn-dashboard-mini.next { background: #10b981; color: white; }
 
@@ -1831,19 +2092,19 @@ const getOwnerInitials = (tileIdx: number) => {
 .btn-dashboard:active { transform: scale(0.98); }
 .btn-dashboard:disabled { opacity: 0.3; filter: grayscale(1); cursor: not-allowed; }
 
-.btn-dashboard.roll { background: #3b82f6; color: white; box-shadow: 0 15px 35px rgba(59, 130, 246, 0.4); }
-.btn-dashboard.buy { background: #fbbf24; color: black; box-shadow: 0 15px 35px rgba(251, 191, 36, 0.4); }
+.btn-dashboard.roll { background: #8b5cf6; color: white; box-shadow: 0 15px 35px rgba(139, 92, 246, 0.4); }
+.btn-dashboard.buy { background: #10b981; color: white; box-shadow: 0 15px 35px rgba(16, 185, 129, 0.4); }
 .btn-dashboard.skip { background: rgba(255,255,255,0.05); color: #94a3b8; border: 1px solid rgba(255,255,255,0.1); }
 
 .buy-controls { display: flex; align-items: center; gap: 40px; }
 .buy-text h3 { margin: 5px 0 0; font-size: 1.8rem; color: #f1f5f9; text-transform: uppercase; font-weight: 950; }
-.buy-text small { color: #fbbf24; font-weight: 900; letter-spacing: 3px; font-size: 0.8rem; }
+.buy-text small { color: #10b981; font-weight: 900; letter-spacing: 3px; font-size: 0.8rem; }
 .buy-btns { display: flex; gap: 15px; }
 
 .dash-right { display: flex; align-items: center; }
 .stat-group label { display: block; font-size: 0.8rem; font-weight: 950; color: #64748b; letter-spacing: 3px; margin-bottom: 8px; }
 .stat-group .val { font-size: 2.2rem; font-weight: 950; }
-.stat-group .val.gold { color: #fbbf24; text-shadow: 0 0 20px rgba(251, 191, 36, 0.2); }
+.stat-group .val.gold { color: #10b981; text-shadow: 0 0 20px rgba(16, 185, 129, 0.2); }
 
 /* --- DICE 3D PHYSICS --- */
 .dice-physics-container { display: flex; gap: 40px; justify-content: center; perspective: 1000px; margin-bottom: 60px; transform: translate(-18cqw, -12cqw) rotate(-45deg); }
@@ -2006,7 +2267,7 @@ const getOwnerInitials = (tileIdx: number) => {
 .nav-logo-img { width: 45px; height: 45px; }
 
 .nav-title-text h3 { font-size: 1.5rem; color: #fff; font-weight: 900; letter-spacing: 1px; margin: 0; }
-.nav-title-text small { color: #fbbf24; font-weight: 900; font-size: 0.8rem; letter-spacing: 2px; }
+.nav-title-text small { color: #10b981; font-weight: 900; font-size: 0.8rem; letter-spacing: 2px; }
 
 .nav-actions { display: flex; flex-direction: column; gap: 20px; }
 
@@ -2065,7 +2326,7 @@ const getOwnerInitials = (tileIdx: number) => {
 
 .btn-mini-action:hover {
     background: rgba(251, 191, 36, 0.2);
-    border-color: #fbbf24;
+    border-color: #10b981;
     transform: scale(1.05);
 }
 
@@ -2122,16 +2383,16 @@ const getOwnerInitials = (tileIdx: number) => {
 }
 
 .room-item:hover {
-    background: rgba(251, 191, 36, 0.1);
-    border-color: rgba(251, 191, 36, 0.4);
+    background: rgba(16, 185, 129, 0.1);
+    border-color: rgba(16, 185, 129, 0.4);
     transform: translateX(5px);
 }
 
 .room-id { color: #fff; font-weight: 900; font-size: 0.85rem; letter-spacing: 1px; }
 .room-players { 
-    color: #fbbf24; font-size: 0.75rem; font-weight: 900; 
+    color: #10b981; font-size: 0.75rem; font-weight: 900; 
     display: flex; align-items: center; gap: 6px; 
-    background: rgba(251, 191, 36, 0.1);
+    background: rgba(16, 185, 129, 0.1);
     padding: 4px 10px;
     border-radius: 20px;
 }
@@ -2139,8 +2400,8 @@ const getOwnerInitials = (tileIdx: number) => {
 /* Approval UI Styles */
 .guest-waiting-state { text-align: center; padding: 20px 0; }
 .waiting-spinner {
-    width: 40px; height: 40px; border: 3px solid rgba(251, 191, 36, 0.1);
-    border-top-color: #fbbf24; border-radius: 50%; margin: 0 auto 20px;
+    width: 40px; height: 40px; border: 3px solid rgba(16, 185, 129, 0.1);
+    border-top-color: #10b981; border-radius: 50%; margin: 0 auto 20px;
     animation: spin 1s linear infinite;
 }
 .guest-waiting-state h3 { font-size: 1.1rem; color: #fff; letter-spacing: 2px; margin-bottom: 10px; }
@@ -2215,7 +2476,7 @@ const getOwnerInitials = (tileIdx: number) => {
 .buy .event-glow { background: radial-gradient(circle, rgba(16, 185, 129, 0.5) 0%, transparent 70%); }
 .buy .event-capsule { border-color: #10b981; }
 .go .event-glow { background: radial-gradient(circle, rgba(251, 191, 36, 0.6) 0%, transparent 70%); }
-.go .event-capsule { border-color: #fbbf24; }
+.go .event-capsule { border-color: #10b981; }
 .bankrupt .event-capsule { background: #ef4444; border-color: white; }
 
 @keyframes pulseGlow {
@@ -2281,7 +2542,7 @@ const getOwnerInitials = (tileIdx: number) => {
     font-weight: 950;
     color: #cbd5e1;
 }
-.chance .q-mark { color: #fbbf24; }
+.chance .q-mark { color: #10b981; }
 .chest .q-mark { color: #60a5fa; }
 
 .card-type-label {
@@ -2297,7 +2558,7 @@ const getOwnerInitials = (tileIdx: number) => {
     border: 4px solid #f1f5f9;
 }
 .card-brand {
-    border-bottom: 4px solid #fbbf24;
+    border-bottom: 4px solid #10b981;
     padding-bottom: 10px;
     margin-bottom: 20px;
     font-weight: 950;
@@ -2338,15 +2599,15 @@ const getOwnerInitials = (tileIdx: number) => {
 .logo-bounce { animation: bounce 2s infinite ease-in-out; }
 @keyframes bounce { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-15px); } }
 
-.brand-logo-container { position: relative; width: 120px; height: 120px; margin: 0 auto 20px; }
-.flag-square { position: absolute; width: 60px; height: 40px; top: 0; right: -10px; border-radius: 4px; box-shadow: 0 4px 10px rgba(0,0,0,0.3); transform: rotate(10deg); z-index: 1; }
-.lemur-logo-setup { width: 100%; height: 100%; position: relative; z-index: 2; filter: drop-shadow(0 10px 15px rgba(0,0,0,0.4)); }
+.brand-logo-container { position: relative; width: 120px; height: 120px; flex-shrink: 0; }
+.flag-square { position: absolute; width: 60px; height: 40px; top: 0; right: -15px; border-radius: 4px; box-shadow: 0 4px 10px rgba(0,0,0,0.3); transform: rotate(10deg); z-index: 1; }
+.lemur-logo-setup { width: 100%; height: 100%; position: relative; z-index: 2; filter: drop-shadow(0 10px 15px rgba(0,0,0,0.4)); object-fit: contain; }
 
 .mini-lemur { width: 24px; height: 24px; margin-right: 8px; }
 .round-flag { width: 18px; height: 18px; border-radius: 50%; object-fit: cover; border: 1.5px solid rgba(255,255,255,0.2); margin-right: 6px; }
 
 .center-brand-logo { display: flex; align-items: center; justify-content: center; gap: 15px; }
-.flag-inline-logo { width: 50px; height: 35px; border-radius: 4px; box-shadow: 0 5px 15px rgba(0,0,0,0.3); border: 2px solid white; transition: 0.3s; }
+.flag-inline-logo { width: 50px; height: 35px; border-radius: 4px; box-shadow: 0 5px 15px rgba(0,0,0,0.3); transition: 0.3s; }
 .center-brand-logo:hover .flag-inline-logo { transform: scale(1.1) rotate(5deg); }
 
 /* --- AUCTION / TRADE NON-BLOCKING PANEL --- */
@@ -2370,7 +2631,7 @@ const getOwnerInitials = (tileIdx: number) => {
 
 .auction-header { margin-bottom: 25px; }
 .a-icon { font-size: 3rem; display: block; margin-bottom: 10px; }
-.auction-header h2 { font-size: 1.6rem; font-weight: 950; margin-bottom: 5px; color: #fbbf24; }
+.auction-header h2 { font-size: 1.6rem; font-weight: 950; margin-bottom: 5px; color: #10b981; }
 .auction-header p { color: #94a3b8; font-size: 0.85rem; }
 
 .props-selection-grid {
@@ -2383,7 +2644,7 @@ const getOwnerInitials = (tileIdx: number) => {
     border: 2px solid transparent; overflow: hidden;
 }
 .prop-bid-card:hover { transform: translateY(-5px); background: rgba(255,255,255,0.1); }
-.prop-bid-card.selected { border-color: #fbbf24; background: rgba(251, 191, 36, 0.1); }
+.prop-bid-card.selected { border-color: #10b981; background: rgba(16, 185, 129, 0.1); }
 .prop-bid-card .p-color { height: 15px; width: 100%; }
 .prop-bid-card .p-name { 
     padding: 10px; font-size: 0.75rem; font-weight: 800; 
@@ -2403,32 +2664,72 @@ const getOwnerInitials = (tileIdx: number) => {
 .p-card-mini .p-color { width: 30px; height: 30px; border-radius: 6px; }
 
 .offers-list { text-align: left; }
-.offers-list h3 { font-size: 0.8rem; letter-spacing: 2px; color: #fbbf24; margin-bottom: 15px; }
+.offers-list h3 { font-size: 0.8rem; letter-spacing: 2px; color: #ef4444; margin-bottom: 15px; }
 .offer-row {
     background: rgba(255,255,255,0.05); border-radius: 15px; padding: 15px;
     display: flex; align-items: center; gap: 15px; margin-bottom: 10px;
 }
+.complex-offer { flex-wrap: wrap; text-align: left; }
+.offered-items { display: flex; flex-direction: column; gap: 5px; flex: 1; }
+.o-prop { font-size: 0.8rem; color: #94a3b8; display: flex; align-items: center; gap: 5px; }
+.o-prop span, .o-money span { display: inline-flex; align-items: center; }
+.o-money { color: #10b981; font-weight: 800; font-size: 0.9rem; display: flex; align-items: center; gap: 5px; }
+
 .offerer-name { font-weight: 950; color: #f1f5f9; min-width: 80px; }
 .offered-item { flex: 1; font-size: 0.85rem; color: #94a3b8; }
 .btn-accept-offer {
-    background: #10b981; color: white; border: none; padding: 10px 20px;
-    border-radius: 10px; font-weight: 950; cursor: pointer; font-size: 0.8rem;
+    padding: 10px 15px; background: #10b981; border: none; border-radius: 10px;
+    font-weight: 950; cursor: pointer; color: black; transition: 0.2s;
 }
 
-.waiting-txt { margin-top: 20px; font-style: italic; color: #fbbf24; font-weight: 800; font-size: 0.9rem; }
+.complex-trade-builder {
+    background: rgba(0,0,0,0.2); border-radius: 20px; padding: 15px; margin: 15px 0;
+}
+.trade-props-scroll { max-height: 250px; overflow-y: auto; }
+.trade-money-input { margin: 15px 0; background: rgba(255,255,255,0.05); border-radius: 15px; padding: 15px; text-align: left;}
+.trade-money-input label { display: block; font-size: 0.8rem; color: #94a3b8; margin-bottom: 10px; font-weight: 800; }
+.money-stepper { display: flex; align-items: center; gap: 10px; }
+.money-stepper button { width: 40px; height: 40px; border-radius: 10px; border: none; background: rgba(255,255,255,0.1); color: white; cursor: pointer; transition: 0.2s; font-weight: bold;}
+.money-stepper button:hover { background: rgba(255,255,255,0.2); transform: scale(1.1); }
+.money-stepper input { flex: 1; height: 40px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.1); background: transparent; color: #10b981; font-size: 1.2rem; font-weight: 950; text-align: center; }
+.money-stepper input:focus { outline: none; border-color: #10b981; }
+
+.btn-submit-offer {
+    width: 100%; padding: 15px; background: #10b981; border: none; border-radius: 15px;
+    font-weight: 950; font-size: 1rem; cursor: pointer; color: black; transition: transform 0.2s;
+}
+.btn-submit-offer:disabled { opacity: 0.5; cursor: not-allowed; transform: none; background: #475569; color: #94a3b8; }
+.btn-submit-offer:not(:disabled):hover { transform: translateY(-2px); box-shadow: 0 10px 20px rgba(251, 191, 36, 0.2); }
+
+.debt-overlay { z-index: 9999; }
+.debt-prop-card { height: auto !important; min-height: 100px; }
+.debt-prop-actions { padding: 5px; display: flex; flex-direction: column; gap: 3px; }
+.debt-action-btn { 
+    padding: 4px 6px; border: none; border-radius: 6px; font-size: 0.65rem; 
+    font-weight: 800; cursor: pointer; transition: 0.2s; 
+}
+.debt-action-btn.mortgage { background: #3b82f6; color: white; }
+.debt-action-btn.mortgage:hover { background: #2563eb; }
+.debt-action-btn.sell { background: #f59e0b; color: black; }
+.debt-action-btn.sell:hover { background: #d97706; }
+.debt-badge { font-size: 0.55rem; color: #ef4444; font-weight: 900; letter-spacing: 1px; text-align: center; }
+
+.waiting-txt { margin-top: 20px; font-style: italic; color: #10b981; font-weight: 800; font-size: 0.9rem; }
 .no-offers { text-align: center; padding: 20px; color: #64748b; font-style: italic; }
 
 .waiting { padding: 40px; }
 .loader-ring { 
     width: 40px; height: 40px; border: 4px solid rgba(255,255,255,0.1);
-    border-top-color: #fbbf24; border-radius: 50%; margin: 0 auto 20px;
+    border-top-color: #ef4444; border-radius: 50%; margin: 0 auto 20px;
     animation: spin 1s linear infinite;
 }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 /* --- RESPONSIVE MEDIA QUERIES --- */
 
-.buy-actions-group { display: flex; gap: 15px; }
+.buy-actions-group { display: flex; gap: 15px; flex-wrap: wrap; }
+.btn-dashboard-mini.card-jail { background: #3b82f6; color: white; }
+.btn-dashboard-mini.trade-btn { background: linear-gradient(135deg, #8b5cf6, #6d28d9); color: white; }
 .mobile-hide { display: block; }
 
 /* TABLET (up to 1024px) */

@@ -5,7 +5,7 @@ export interface GameCard {
 
 export const CHANCE_CARDS: GameCard[] = [
     { text: "Avancez jusqu'à la case DÉPART.", action: (s) => { s.players[s.currentPlayerIndex].position = 0; s.players[s.currentPlayerIndex].money += 200 } },
-    { text: "Avancez jusqu'à l'Avenu de l'Indépendance.", action: (s) => { s.players[s.currentPlayerIndex].position = 39 } },
+    { text: "Avancez jusqu'à l'Avenue de l'Indépendance.", action: (s) => { s.players[s.currentPlayerIndex].position = 39 } },
     { 
         text: "Avancez jusqu'à Toliara. Si vous passez par DÉPART, recevez 200 Ar.", 
         action: (s) => {
@@ -81,6 +81,7 @@ export const CHANCE_CARDS: GameCard[] = [
     },
     { text: "Votre prêt immobilier arrive à échéance. Recevez 150 Ar.", action: (s) => { s.players[s.currentPlayerIndex].money += 150 } },
     { text: "Vous avez gagné le concours de mots croisés du dimanche. Recevez 100 Ar.", action: (s) => { s.players[s.currentPlayerIndex].money += 100 } },
+    { text: "Vous êtes libéré de prison ! Conservez cette carte jusqu'à ce que vous en ayez besoin.", action: (s) => { s.players[s.currentPlayerIndex].jailCards++ } },
 ]
 
 export const CHEST_CARDS: GameCard[] = [
@@ -135,4 +136,5 @@ export const CHEST_CARDS: GameCard[] = [
     },
     { text: "Vous avez gagné le second prix du concours Laka. Recevez 10 Ar.", action: (s) => { s.players[s.currentPlayerIndex].money += 10 } },
     { text: "Vous héritez d'un terrain à l'Isalo. Recevez 100 Ar.", action: (s) => { s.players[s.currentPlayerIndex].money += 100 } },
+    { text: "Vous êtes libéré de prison ! Conservez cette carte jusqu'à ce que vous en ayez besoin.", action: (s) => { s.players[s.currentPlayerIndex].jailCards++ } },
 ]
