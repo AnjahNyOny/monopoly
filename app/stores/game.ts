@@ -21,6 +21,14 @@ export interface AuctionState {
     status: 'idle' | 'offering' | 'bidding' | 'selecting'
 }
 
+export interface BankAuctionState {
+    status: 'idle' | 'bidding'
+    propertyId: string
+    currentBid: number
+    highestBidderId: string | null
+    activeBidders: string[]
+}
+
 export const useGameStore = defineStore('game', {
     state: () => ({
         players: [] as Player[],
@@ -31,6 +39,7 @@ export const useGameStore = defineStore('game', {
         message: 'Bienvenue à Madagascar !',
         logs: ['Bienvenue à Madagascar !'] as string[],
         currentCardText: '',
+        currentCardType: '' as 'chance' | 'chest' | '',
         roomId: '',
         myPlayerId: '',
         isRolling: false,
@@ -46,11 +55,19 @@ export const useGameStore = defineStore('game', {
             offers: [] as { playerId: string, propertyId: string }[],
             status: 'idle' as 'idle' | 'offering' | 'bidding' | 'selecting'
         } as AuctionState,
+        bankAuction: {
+            status: 'idle',
+            propertyId: '',
+            currentBid: 0,
+            highestBidderId: null,
+            activeBidders: []
+        } as BankAuctionState,
         serverIp: '74.208.248.17', // IP par défaut du serveur
         activeRooms: [] as { id: string, playerCount: number }[],
         hostId: '',
         pendingPlayers: [] as Player[],
-        isWaitingForApproval: false
+        isWaitingForApproval: false,
+        victoryAmount: 0
     }),
 
     getters: {
@@ -73,7 +90,27 @@ export const useGameStore = defineStore('game', {
             return state.players.some(p => p.id === state.myPlayerId)
         },
         isGameOver: (state) => {
-            return state.players.filter(p => !p.isBankrupt).length <= 1 && state.gameStarted
+            if (!state.gameStarted) return false
+            const activePlayers = state.players.filter(p => !p.isBankrupt)
+            if (activePlayers.length <= 1) return true
+            
+            if (state.victoryAmount > 0) {
+                return state.players.some(p => p.money >= state.victoryAmount)
+            }
+            return false
+        },
+        winner: (state): Player | null => {
+            if (!state.gameStarted) return null
+            
+            if (state.victoryAmount > 0) {
+                const reachedGoal = state.players.find(p => p.money >= state.victoryAmount)
+                if (reachedGoal) return reachedGoal
+            }
+            
+            const activePlayers = state.players.filter(p => !p.isBankrupt)
+            if (activePlayers.length === 1) return activePlayers[0] || null
+            
+            return null
         },
         canBuyCurrentTile: (state): boolean => {
             const tile = (state.board[state.players[state.currentPlayerIndex]?.position || 0] as Tile)
@@ -408,7 +445,15 @@ export const useGameStore = defineStore('game', {
         async mortgageProperty(tileId: string) {
             const tile = this.board.find(t => t.id === tileId)
             const player = this.players.find(p => p.id === this.myPlayerId)
-            if (!tile || !player || tile.ownerId !== this.myPlayerId || tile.isMortgaged || (tile.houses || 0) > 0) return
+            if (!tile || !player || tile.ownerId !== this.myPlayerId || tile.isMortgaged) return
+
+            // Monopoly rule: Cannot mortgage if any property in the color group has a house/hotel
+            const colorGroup = this.board.filter(t => t.color === tile.color)
+            const hasHousesInGroup = colorGroup.some(t => (t.houses || 0) > 0)
+            if (hasHousesInGroup) {
+                // Return early without mortgaging, UI should prevent this anyway
+                return
+            }
 
             tile.isMortgaged = true
             player.money += (tile.mortgageValue || 0)
@@ -435,9 +480,17 @@ export const useGameStore = defineStore('game', {
             const player = this.players.find(p => p.id === this.myPlayerId)
             if (!tile || !player || tile.ownerId !== this.myPlayerId || (tile.houses || 0) === 0) return
 
+            const colorGroup = this.board.filter(t => t.color === tile.color)
+            const maxHouses = Math.max(...colorGroup.map(t => t.houses || 0))
+            if ((tile.houses || 0) < maxHouses) {
+                // Uniform selling rule
+                return
+            }
+
             player.money += (tile.housePrice || 0) / 2
             tile.houses = (tile.houses || 0) - 1
-            this.logAction(`Maison vendue à ${tile.name} (+${(tile.housePrice || 0) / 2} Ar).`)
+            const wasHotel = tile.houses === 4
+            this.logAction(`🏗️ ${player.name} vend ${wasHotel ? "un HÔTEL" : "une maison"} sur ${tile.name} (+${(tile.housePrice || 0) / 2} Ar).`)
             await this.syncGameState()
         },
 
@@ -447,12 +500,32 @@ export const useGameStore = defineStore('game', {
             const card = cards[Math.floor(Math.random() * cards.length)]
             if (card) { 
                 this.currentCardText = card.text; 
-                card.action(this);
+                this.currentCardType = type;
+                // Defer the action until the user clicks "Continuer"
                 await this.syncGameState();
             }
         },
         async dismissCard() {
+            const cards = this.currentCardType === 'chance' ? CHANCE_CARDS : CHEST_CARDS;
+            const card = cards.find(c => c.text === this.currentCardText);
+            
             this.currentCardText = '';
+            
+            const player = this.players[this.currentPlayerIndex];
+            const oldPos = player ? player.position : -1;
+            
+            if (card && player) {
+                card.action(this);
+            }
+            
+            if (player && player.position !== oldPos) {
+                // Token will move, watcher in app.vue will call handleTileAction again.
+                this.currentCardType = '';
+                await this.syncGameState();
+                return;
+            }
+
+            this.currentCardType = '';
             if (this.hasRolled && this.doublesCount === 0) await this.nextTurn(); else await this.syncGameState()
         },
         async buyProperty() {
@@ -465,7 +538,80 @@ export const useGameStore = defineStore('game', {
             }
         },
         async skipProperty() {
+            if (!this.isMyTurn) return;
+            const t = this.currentTile;
+            if (t.type === 'property' || t.type === 'railroad' || t.type === 'utility') {
+                this.logAction(`⚖️ La banque met ${t.name} aux enchères générales !`);
+                this.bankAuction = {
+                    status: 'bidding',
+                    propertyId: t.id,
+                    currentBid: 10,
+                    highestBidderId: null,
+                    activeBidders: this.players.filter(p => !p.isBankrupt).map(p => p.id)
+                };
+                await this.syncGameState();
+                return;
+            }
             if (this.hasRolled && this.doublesCount === 0) await this.nextTurn(); else await this.syncGameState()
+        },
+        async bidBankAuction(amount: number) {
+            if (this.bankAuction.status !== 'bidding') return;
+            const player = this.players.find(p => p.id === this.myPlayerId);
+            if (!player) return;
+            
+            const newBid = this.bankAuction.currentBid + amount;
+            if (player.money >= newBid) {
+                this.bankAuction.currentBid = newBid;
+                this.bankAuction.highestBidderId = this.myPlayerId;
+                this.logAction(`✋ ${player.name} enchérit à ${newBid} Ar`);
+                await this.syncGameState();
+            }
+        },
+        async withdrawBankAuction() {
+            if (this.bankAuction.status !== 'bidding') return;
+            const player = this.players.find(p => p.id === this.myPlayerId);
+            if (!player) return;
+
+            if (!this.bankAuction.activeBidders.includes(this.myPlayerId)) return;
+
+            this.bankAuction.activeBidders = this.bankAuction.activeBidders.filter(id => id !== this.myPlayerId);
+            this.logAction(`❌ ${player.name} se couche.`);
+            
+            if (this.bankAuction.activeBidders.length === 1 && this.bankAuction.highestBidderId) {
+                // One bidder left and there's a bid
+                const winnerId = this.bankAuction.activeBidders[0];
+                const winner = this.players.find(p => p.id === winnerId);
+                if (winner && this.bankAuction.highestBidderId === winner.id) {
+                    await this.resolveBankAuction(winner);
+                    return;
+                }
+            } else if (this.bankAuction.activeBidders.length === 0) {
+                // Everyone folded
+                this.logAction(`💨 Personne n'a enchéri, la propriété reste à la banque.`);
+                this.bankAuction.status = 'idle';
+                if (this.isMyTurn) {
+                    if (this.hasRolled && this.doublesCount === 0) await this.nextTurn(); else await this.syncGameState();
+                } else {
+                    await this.syncGameState();
+                }
+                return;
+            }
+            await this.syncGameState();
+        },
+        async resolveBankAuction(winner: Player) {
+            const tile = this.board.find(t => t.id === this.bankAuction.propertyId);
+            if (tile && (tile.type === 'property' || tile.type === 'railroad' || tile.type === 'utility')) {
+                winner.money -= this.bankAuction.currentBid;
+                tile.ownerId = winner.id;
+                winner.properties.push(tile.id);
+                this.logAction(`🎉 ${winner.name} remporte ${tile.name} pour ${this.bankAuction.currentBid} Ar aux enchères !`);
+            }
+            this.bankAuction.status = 'idle';
+            if (this.isMyTurn) {
+                if (this.hasRolled && this.doublesCount === 0) await this.nextTurn(); else await this.syncGameState();
+            } else {
+                await this.syncGameState();
+            }
         },
         async buildHouse(tileId: string) {
             const tile = this.board.find(t => t.id === tileId)
@@ -474,12 +620,13 @@ export const useGameStore = defineStore('game', {
             
             const colorGroup = this.board.filter(t => t.color === tile.color)
             const ownsAll = colorGroup.every(t => t.ownerId === this.myPlayerId && !t.isMortgaged)
+            const minHouses = Math.min(...colorGroup.map(t => t.houses || 0))
             
-            if (ownsAll && player.money >= tile.housePrice && (tile.houses || 0) < 5) {
+            if (ownsAll && player.money >= tile.housePrice && (tile.houses || 0) < 5 && (tile.houses || 0) === minHouses) {
                 player.money -= tile.housePrice
                 tile.houses = (tile.houses || 0) + 1
                 const isHotel = tile.houses === 5
-                this.logAction(`🏗️ ${player.name} construit ${isHotel ? 'un HÔTEL' : 'une maison'} sur ${tile.name}`)
+                this.logAction(`🏗️ ${player.name} construit ${isHotel ? 'un HÔTEL' : 'une maison'} sur ${tile.name} (-${tile.housePrice} Ar).`)
                 await this.syncGameState()
             }
         },
@@ -542,11 +689,14 @@ export const useGameStore = defineStore('game', {
                     message: this.message,
                     logs: this.logs,
                     currentCardText: this.currentCardText, 
+                    currentCardType: this.currentCardType,
                     hasRolled: this.hasRolled, 
                     doublesCount: this.doublesCount,
                     auction: JSON.parse(JSON.stringify(this.auction)),
+                    bankAuction: JSON.parse(JSON.stringify(this.bankAuction)),
                     hostId: this.hostId,
-                    pendingPlayers: JSON.parse(JSON.stringify(this.pendingPlayers))
+                    pendingPlayers: JSON.parse(JSON.stringify(this.pendingPlayers)),
+                    victoryAmount: this.victoryAmount
                 }
                 await $fetch('/api/game', { method: 'POST', body: { action: 'update', roomId: this.roomId, state: s } })
                 this.lastSync = Date.now()
@@ -563,10 +713,14 @@ export const useGameStore = defineStore('game', {
                     this.players = s.players || []; this.currentPlayerIndex = s.currentPlayerIndex || 0
                     this.board = s.board || this.board; this.gameStarted = s.gameStarted || false
                     this.lastDiceRoll = s.lastDiceRoll || [1, 1]; this.message = s.message || this.message
-                    this.logs = s.logs || []; this.currentCardText = s.currentCardText || ''
+                    this.logs = s.logs || []; 
+                    this.currentCardText = s.currentCardText || '';
+                    this.currentCardType = s.currentCardType || '';
                     this.hasRolled = s.hasRolled ?? false
                     this.doublesCount = s.doublesCount ?? 0;
                     this.auction = s.auction || { initiatorId: '', offeredPropertyId: '', offers: [], status: 'idle' }
+                    this.bankAuction = s.bankAuction || { status: 'idle', propertyId: '', currentBid: 0, highestBidderId: null, activeBidders: [] }
+                    this.victoryAmount = s.victoryAmount || 0
                     
                     // Critical: only update hostId if the provided one is valid and we don't have one, 
                     // or if the server has a definitive one.
