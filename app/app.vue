@@ -1,9 +1,121 @@
 <script setup lang="ts">
 import { useGameStore } from '~/stores/game'
+import { useAuthStore } from '~/stores/auth'
 import gsap from 'gsap'
 
 const gameStore = useGameStore()
+const authStore = useAuthStore()
+
 const playerName = ref('')
+const email = ref('')
+const password = ref('')
+const isRegistering = ref(false)
+const authError = ref('')
+const selectedToken = ref('lemur')
+const isGuestMode = ref(false)
+
+const availableTokens = [
+    { id: 'lemur-madagascar', name: 'Lémur', icon: '/images/tokens/lemur-madagascar.svg' },
+    { id: 'chameleon', name: 'Caméléon', icon: '/images/tokens/chameleon.svg' },
+    { id: 'bear', name: 'Ours', icon: '/images/tokens/bear.svg' },
+    { id: 'squid', name: 'Calmar', icon: '/images/tokens/squid.svg' },
+    { id: 'cat', name: 'Chat', icon: '/images/tokens/cat.svg' },
+    { id: 'hyena', name: 'Hyène', icon: '/images/tokens/hyena.svg' },
+    { id: 'fennec', name: 'Fennec', icon: '/images/tokens/fennec.svg' },
+    { id: 'panda-bear-panda', name: 'Panda', icon: '/images/tokens/panda-bear-panda.svg' },
+    { id: 'koala', name: 'Koala', icon: '/images/tokens/koala.svg' },
+    { id: 'guinea-pig', name: 'Cochon d\'inde', icon: '/images/tokens/guinea-pig.svg' },
+    { id: 'mink', name: 'Vison', icon: '/images/tokens/mink.svg' },
+    { id: 'capybara', name: 'Capybara', icon: '/images/tokens/capybara.svg' },
+    { id: 'beaver', name: 'Castor', icon: '/images/tokens/beaver.svg' },
+    { id: 'sloth', name: 'Paresseux', icon: '/images/tokens/sloth.svg' },
+    { id: 'hedgehog', name: 'Hérisson', icon: '/images/tokens/hedgehog.svg' },
+    { id: 'skunk', name: 'Moufette', icon: '/images/tokens/skunk.svg' },
+    { id: 'lion', name: 'Lion', icon: '/images/tokens/lion.svg' },
+    { id: 'kangaroo', name: 'Kangourou', icon: '/images/tokens/kangaroo.svg' },
+    { id: 'mouse', name: 'Souris', icon: '/images/tokens/mouse.svg' },
+    { id: 'platypus', name: 'Ornithorynque', icon: '/images/tokens/platypus.svg' },
+    { id: 'anteater', name: 'Fourmilier', icon: '/images/tokens/anteater.svg' },
+    { id: 'mole', name: 'Taupe', icon: '/images/tokens/mole.svg' },
+    { id: 'tiger', name: 'Tigre', icon: '/images/tokens/tiger.svg' },
+    { id: 'rabbit', name: 'Lapin', icon: '/images/tokens/rabbit.svg' },
+    { id: 'pig', name: 'Cochon', icon: '/images/tokens/pig.svg' },
+    { id: 'squirrel', name: 'Écureuil', icon: '/images/tokens/squirrel.svg' },
+    { id: 'boar', name: 'Sanglier', icon: '/images/tokens/boar.svg' },
+    { id: 'sheep', name: 'Mouton', icon: '/images/tokens/sheep.svg' },
+    { id: 'cow', name: 'Vache', icon: '/images/tokens/cow.svg' },
+    { id: 'seal', name: 'Phoque', icon: '/images/tokens/seal.svg' },
+    { id: 'deer', name: 'Cerf', icon: '/images/tokens/deer.svg' },
+    { id: 'giraffe', name: 'Girafe', icon: '/images/tokens/giraffe.svg' },
+    { id: 'hippopotamus', name: 'Hippo', icon: '/images/tokens/hippopotamus.svg' },
+    { id: 'moose', name: 'Élan', icon: '/images/tokens/moose.svg' },
+    { id: 'goat', name: 'Chèvre', icon: '/images/tokens/goat.svg' },
+    { id: 'bison', name: 'Bison', icon: '/images/tokens/bison.svg' },
+    { id: 'llama', name: 'Llama', icon: '/images/tokens/llama.svg' },
+    { id: 'goat-1', name: 'Chèvre (Bic)', icon: '/images/tokens/goat-1.svg' },
+    { id: 'horse', name: 'Cheval', icon: '/images/tokens/horse.svg' },
+    { id: 'chimpanzee', name: 'Chimpanzé', icon: '/images/tokens/chimpanzee.svg' },
+    { id: 'elephant', name: 'Éléphant', icon: '/images/tokens/elephant.svg' },
+    { id: 'turtle', name: 'Tortue', icon: '/images/tokens/turtle.svg' },
+    { id: 'snake', name: 'Serpent', icon: '/images/tokens/snake.svg' },
+    { id: 'baboon', name: 'Babouin', icon: '/images/tokens/baboon.svg' },
+    { id: 'crocodile', name: 'Croco', icon: '/images/tokens/crocodile.svg' },
+    { id: 'raccoon', name: 'Raton Laveur', icon: '/images/tokens/raccoon.svg' },
+    { id: 'frog', name: 'Grenouille', icon: '/images/tokens/frog.svg' },
+    { id: 'eagle', name: 'Aigle', icon: '/images/tokens/eagle.svg' },
+    { id: 'owl', name: 'Hibou', icon: '/images/tokens/owl.svg' },
+    { id: 'dove', name: 'Colombe', icon: '/images/tokens/dove.svg' },
+    { id: 'penguin-bird', name: 'Manchot', icon: '/images/tokens/penguin-bird.svg' },
+    { id: 'parrot', name: 'Perroquet', icon: '/images/tokens/parrot.svg' },
+    { id: 'ostrich', name: 'Autruche', icon: '/images/tokens/ostrich.svg' },
+    { id: 'pigeon', name: 'Pigeon', icon: '/images/tokens/pigeon.svg' },
+    { id: 'peacock-bird', name: 'Paon', icon: '/images/tokens/peacock-bird.svg' },
+    { id: 'hen', name: 'Poule', icon: '/images/tokens/hen.svg' },
+    { id: 'swan', name: 'Cygne', icon: '/images/tokens/swan.svg' },
+    { id: 'duck', name: 'Canard', icon: '/images/tokens/duck.svg' },
+    { id: 'turkey', name: 'Dindon', icon: '/images/tokens/turkey.svg' },
+    { id: 'sparrow', name: 'Moineau', icon: '/images/tokens/sparrow.svg' },
+    { id: 'stork', name: 'Cigogne', icon: '/images/tokens/stork.svg' },
+    { id: 'toucan', name: 'Toucan', icon: '/images/tokens/toucan.svg' },
+    { id: 'seagull', name: 'Mouette', icon: '/images/tokens/seagull.svg' },
+    { id: 'swallows', name: 'Hirondelle', icon: '/images/tokens/swallows.svg' },
+    { id: 'flamingo', name: 'Flamant Rose', icon: '/images/tokens/flamingo.svg' },
+    { id: 'snail', name: 'Escargot', icon: '/images/tokens/snail.svg' },
+    { id: 'worm', name: 'Ver', icon: '/images/tokens/worm.svg' },
+    { id: 'spider-insect', name: 'Araignée (1)', icon: '/images/tokens/spider-insect.svg' },
+    { id: 'mosquito', name: 'Moustique', icon: '/images/tokens/mosquito.svg' },
+    { id: 'silverfish', "name": "Poisson d'argent", icon: '/images/tokens/silverfish.svg' },
+    { id: 'scorpio-insect', name: 'Scorpion', icon: '/images/tokens/scorpio-insect.svg' },
+    { id: 'bee', name: 'Abeille', icon: '/images/tokens/bee.svg' },
+    { id: 'spider', name: 'Araignée (2)', icon: '/images/tokens/spider.svg' },
+    { id: 'centipede-insect', name: 'Mille-pattes', icon: '/images/tokens/centipede-insect.svg' },
+    { id: 'butterfly', name: 'Papillon (1)', icon: '/images/tokens/butterfly.svg' },
+    { id: 'butterfly-insect', name: 'Papillon (2)', icon: '/images/tokens/butterfly-insect.svg' },
+    { id: 'dragonfly', name: 'Libellule', icon: '/images/tokens/dragonfly.svg' },
+    { id: 'wolf', name: 'Loup', icon: '/images/tokens/wolf.svg' },
+    { id: 'wasp', name: 'Guêpe', icon: '/images/tokens/wasp.svg' },
+    { id: 'fly', name: 'Mouche', icon: '/images/tokens/fly.svg' },
+    { id: 'zander-fish', name: 'Sandre', icon: '/images/tokens/zander-fish.svg' },
+    { id: 'tuna-fish', name: 'Thon', icon: '/images/tokens/tuna-fish.svg' },
+    { id: 'swordfish', name: 'Espadon', icon: '/images/tokens/swordfish.svg' },
+    { id: 'piranha-fish', name: 'Piranha', icon: '/images/tokens/piranha-fish.svg' },
+    { id: 'salmon', name: 'Saumon', icon: '/images/tokens/salmon.svg' },
+    { id: 'goldfish', name: 'Poisson Rouge', icon: '/images/tokens/goldfish.svg' },
+    { id: 'pike-fish', name: 'Brochet', icon: '/images/tokens/pike-fish.svg' },
+    { id: 'globefish', name: 'Poisson Globe', icon: '/images/tokens/globefish.svg' },
+    { id: 'dolphin', name: 'Dauphin', icon: '/images/tokens/dolphin.svg' },
+    { id: 'perch-fish', name: 'Perche', icon: '/images/tokens/perch-fish.svg' },
+    { id: 'moray', name: 'Murène', icon: '/images/tokens/moray.svg' },
+    { id: 'flounder', name: 'Flet', icon: '/images/tokens/flounder.svg' },
+    { id: 'angler-fish', name: 'Baudroie', icon: '/images/tokens/angler-fish.svg' },
+    { id: 'orca', name: 'Orque', icon: '/images/tokens/orca.svg' },
+    { id: 'fox', name: 'Renard', icon: '/images/tokens/fox.svg' },
+    { id: 'starfish', name: 'Étoile de mer', icon: '/images/tokens/starfish.svg' },
+    { id: 'shark', name: 'Requin', icon: '/images/tokens/shark.svg' },
+    { id: 'sea-urchin', name: 'Oursin', icon: '/images/tokens/sea-urchin.svg' },
+    { id: 'shrimp-shrimp', name: 'Crevette', icon: '/images/tokens/shrimp-shrimp.svg' },
+    { id: 'crab', name: 'Crabe', icon: '/images/tokens/crab.svg' }
+]
 const roomId = ref('MADA-1')
 const selectedPropertyId = ref<string | null>(null)
 const selectedTradePropertyId = ref<string | null>(null)
@@ -257,15 +369,48 @@ watch(() => gameStore.logs[0], async (newLog) => {
     }
 }, { immediate: true })
 
+onMounted(async () => {
+    await authStore.init()
+    if (authStore.user) {
+        playerName.value = authStore.user.name
+        // Si l'utilisateur est déjà dans une salle, on tente de la rejoindre automatiquement
+        if (authStore.user.currentRoomId && !gameStore.roomId) {
+            roomId.value = authStore.user.currentRoomId
+            await joinRoom()
+        }
+    }
+})
+
+watch(() => authStore.user, (newUser) => {
+    if (newUser) playerName.value = newUser.name
+})
+
+const handleAuth = async () => {
+    authError.value = ''
+    let res
+    if (isRegistering.value) {
+        res = await authStore.register(email.value, password.value, playerName.value)
+    } else {
+        res = await authStore.login(email.value, password.value)
+    }
+    
+    if (res.success) {
+        email.value = ''
+        password.value = ''
+    } else {
+        authError.value = res.message
+    }
+}
+
 const createRoom = async () => {
     if (playerName.value && roomId.value) {
-        await gameStore.createGame(playerName.value, roomId.value)
+        await gameStore.createGame(playerName.value, roomId.value, selectedToken.value)
     }
 }
 
 const joinRoom = async () => {
     if (playerName.value && roomId.value) {
-        await gameStore.joinGame(playerName.value, roomId.value)
+        await gameStore.joinGame(playerName.value, roomId.value, selectedToken.value)
     }
 }
 
@@ -508,25 +653,87 @@ const getOwnerInitials = (tileIdx: number) => {
                     <div class="setup-body">
                         <!-- Left Panel: Form & Settings -->
                         <div class="setup-panel-left">
-                            <div v-if="!gameStore.roomId" class="setup-inputs">
-                                <div class="form-group">
-                                    <label>VOTRE NOM</label>
-                                    <input v-model="playerName" placeholder="Alex le lion..." maxlength="12" />
+                            <div v-if="!authStore.user && !isGuestMode" class="auth-box">
+                                <div class="auth-tabs">
+                                    <button :class="{ active: !isRegistering }" @click="isRegistering = false">CONNEXION</button>
+                                    <button :class="{ active: isRegistering }" @click="isRegistering = true">INSCRIPTION</button>
                                 </div>
-                                <div class="form-group">
-                                    <label>ID DE LA SALLE</label>
-                                    <div class="input-with-action">
-                                        <input v-model="roomId" placeholder="EX: MADA-1" />
-                                        <button class="btn-mini-action" @click="generateRoomId" title="Générer un ID">
-                                            <Icon name="fluent-emoji:game-die" />
-                                        </button>
+                                
+                                <div class="auth-form">
+                                    <div v-if="isRegistering" class="form-group">
+                                        <label>NOM D'AVENTURIER</label>
+                                        <input v-model="playerName" placeholder="Alex, Marty..." />
                                     </div>
+                                    <div class="form-group">
+                                        <label>EMAIL</label>
+                                        <input v-model="email" type="email" placeholder="votre@email.com" />
+                                    </div>
+                                    <div class="form-group">
+                                        <label>MOT DE PASSE</label>
+                                        <input v-model="password" type="password" placeholder="••••••••" />
+                                    </div>
+                                    <div v-if="authError" class="auth-error">{{ authError }}</div>
+                                    <button class="btn-primary create" @click="handleAuth">
+                                        {{ isRegistering ? "CRÉER MON COMPTE" : "SE CONNECTER" }}
+                                    </button>
+                                    <div class="auth-divider"><span>OU</span></div>
+                                    <button class="btn-guest-mode" @click="isGuestMode = true">CONTINUER EN INVITÉ</button>
                                 </div>
                             </div>
 
-                            <div v-if="!gameStore.roomId" class="setup-actions">
-                                <button class="btn-primary create" @click="createRoom">CRÉER</button>
-                                <button class="btn-primary join" @click="joinRoom">REJOINDRE</button>
+                            <div v-else class="setup-main-controls">
+                                <!-- User Header (Only if logged in) -->
+                                <div v-if="authStore.user" class="user-profile-mini">
+                                    <div class="user-avatar">{{ authStore.user.name.charAt(0).toUpperCase() }}</div>
+                                    <div class="user-info">
+                                        <div class="user-name">{{ authStore.user.name }}</div>
+                                        <div class="user-email">{{ authStore.user.email }}</div>
+                                    </div>
+                                    <button class="btn-logout" @click="authStore.logout()" title="Déconnexion">
+                                        <Icon name="fluent:logout-24-filled" />
+                                    </button>
+                                </div>
+
+                                <!-- Guest Return to Login -->
+                                <button v-if="isGuestMode && !authStore.user && !gameStore.roomId" class="btn-back-to-auth" @click="isGuestMode = false">
+                                    <Icon name="fluent:chevron-left-24-regular" /> Retour à la connexion
+                                </button>
+
+                                <!-- Token Selection (Visible for both) -->
+                                <div v-if="!gameStore.roomId" class="token-selector-container">
+                                    <div class="form-group token-selector">
+                                        <label>CHOISISSEZ VOTRE PION</label>
+                                        <div class="token-grid">
+                                            <button v-for="t in availableTokens" :key="t.id" 
+                                                    class="token-option" :class="{ active: selectedToken === t.id }"
+                                                    @click="selectedToken = t.id" :title="t.name">
+                                                <img :src="t.icon" />
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- Inputs (Visible if logged in OR in guest mode) -->
+                                <div v-if="!gameStore.roomId" class="setup-inputs">
+                                    <div v-if="!authStore.user" class="form-group">
+                                        <label>VOTRE NOM</label>
+                                        <input v-model="playerName" placeholder="Alex le lion..." maxlength="12" />
+                                    </div>
+                                    <div class="form-group">
+                                        <label>ID DE LA SALLE</label>
+                                        <div class="input-with-action">
+                                            <input v-model="roomId" placeholder="EX: MADA-1" />
+                                            <button class="btn-mini-action" @click="generateRoomId" title="Générer un ID">
+                                                <Icon name="fluent-emoji:game-die" />
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div v-if="!gameStore.roomId" class="setup-actions">
+                                    <button class="btn-primary create" @click="createRoom" :disabled="!roomId || !playerName">CRÉER</button>
+                                    <button class="btn-primary join" @click="joinRoom" :disabled="!roomId || !playerName">REJOINDRE</button>
+                                </div>
                             </div>
 
                             <!-- Host Settings for Victory Condition -->
@@ -846,8 +1053,8 @@ const getOwnerInitials = (tileIdx: number) => {
                                 <div class="t-tokens">
                                     <div v-for="(p, pIdx) in gameStore.players" :key="p.id">
                                         <div v-if="animatingPositions[pIdx] === index" 
-                                             class="token-2d" :class="[`token-player-${pIdx}`]" :style="{ background: p.color }">
-                                            <span class="token-inner">{{ getInitials(p.name) }}</span>
+                                             class="token-2d" :class="[`token-player-${pIdx}`]" :style="{ borderColor: p.color }">
+                                            <img :src="`/images/tokens/${p.token || 'lemur'}.svg`" class="token-img" />
                                         </div>
                                     </div>
                                 </div>
@@ -1675,6 +1882,62 @@ const getOwnerInitials = (tileIdx: number) => {
 .info-row span { color: #64748b; font-weight: 700; }
 .info-row strong { color: #10b981; font-weight: 900; }
 
+/* Auth Styles */
+.auth-box { display: flex; flex-direction: column; gap: 20px; }
+.auth-tabs { display: flex; background: rgba(0,0,0,0.3); border-radius: 12px; padding: 4px; gap: 4px; }
+.auth-tabs button { flex: 1; padding: 10px; border: none; background: transparent; color: #64748b; font-weight: 800; font-size: 0.75rem; border-radius: 8px; cursor: pointer; transition: 0.2s; }
+.auth-tabs button.active { background: #10b981; color: white; }
+.auth-form { display: flex; flex-direction: column; gap: 15px; }
+.auth-error { color: #f87171; font-size: 0.75rem; font-weight: 700; background: rgba(239, 68, 68, 0.1); padding: 10px; border-radius: 8px; border: 1px solid rgba(239, 68, 68, 0.2); }
+
+.auth-divider { 
+    display: flex; align-items: center; gap: 15px; margin: 5px 0;
+    color: #475569; font-size: 0.65rem; font-weight: 900;
+}
+.auth-divider::before, .auth-divider::after { content: ''; flex: 1; height: 1px; background: rgba(255,255,255,0.05); }
+
+.btn-guest-mode { 
+    background: transparent; border: 1px solid rgba(255,255,255,0.1); 
+    color: #94a3b8; padding: 12px; border-radius: 12px; font-weight: 800;
+    cursor: pointer; transition: 0.2s; font-size: 0.8rem;
+}
+.btn-guest-mode:hover { background: rgba(255,255,255,0.05); color: #fff; }
+
+.btn-back-to-auth {
+    display: flex; align-items: center; gap: 8px; background: transparent; 
+    border: none; color: #6366f1; font-weight: 800; font-size: 0.75rem;
+    cursor: pointer; padding: 0; margin-bottom: 15px; transition: 0.2s;
+}
+.btn-back-to-auth:hover { color: #818cf8; transform: translateX(-5px); }
+
+.setup-main-controls { display: flex; flex-direction: column; gap: 15px; }
+
+.user-authenticated-box { display: flex; flex-direction: column; gap: 20px; }
+.user-profile-mini { display: flex; align-items: center; gap: 12px; background: rgba(16, 185, 129, 0.05); padding: 15px; border-radius: 15px; border: 1px solid rgba(16, 185, 129, 0.1); position: relative; }
+.user-avatar { width: 40px; height: 40px; background: #10b981; color: white; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-weight: 950; font-size: 1.2rem; }
+.user-name { font-weight: 950; font-size: 0.9rem; color: #fff; line-height: 1.2; }
+.user-email { font-size: 0.7rem; color: #64748b; font-weight: 600; }
+.btn-logout { background: transparent; border: none; color: #64748b; cursor: pointer; padding: 5px; transition: 0.2s; margin-left: auto; }
+.btn-logout:hover { color: #ef4444; transform: scale(1.1); }
+
+/* Token Selector Styles */
+.token-selector { margin-top: 15px; }
+.token-grid { 
+    display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin-top: 10px; 
+    background: rgba(0,0,0,0.2); padding: 10px; border-radius: 12px;
+    max-height: 200px; overflow-y: auto;
+}
+.token-grid::-webkit-scrollbar { width: 4px; }
+.token-grid::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 10px; }
+.token-option { 
+    aspect-ratio: 1; padding: 6px; border-radius: 8px; border: 2px solid transparent;
+    background: rgba(255,255,255,0.03); cursor: pointer; transition: 0.2s;
+    display: flex; align-items: center; justify-content: center;
+}
+.token-option img { width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.3)); }
+.token-option:hover { background: rgba(255,255,255,0.08); transform: translateY(-2px); }
+.token-option.active { border-color: #10b981; background: rgba(16, 185, 129, 0.15); }
+
 .active-rooms-list { margin-top: 0; text-align: left; }
 .rooms-header { font-weight: 950; font-size: 0.7rem; color: #06b6d4; letter-spacing: 2px; margin-bottom: 12px; }
 .rooms-scroll { max-height: 200px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-right: 5px; }
@@ -2002,11 +2265,12 @@ const getOwnerInitials = (tileIdx: number) => {
 
 .t-tokens { position: absolute; bottom: 8px; left: 8px; right: 8px; display: flex; flex-wrap: wrap; justify-content: center; gap: 3px; z-index: 3; pointer-events: none; }
 .token-2d { 
-    width: 26px; height: 26px; border-radius: 50%; border: 3px solid white; 
+    width: 28px; height: 28px; border-radius: 50%; border: 3px solid white; 
     display: flex; align-items: center; justify-content: center; 
-    box-shadow: 0 3px 6px rgba(0,0,0,0.4); transition: all 0.5s cubic-bezier(0.34, 1.56, 0.64, 1);
+    box-shadow: 0 5px 10px rgba(0,0,0,0.4); transition: all 0.5s cubic-bezier(0.34, 1.56, 0.64, 1);
+    background: rgba(15, 23, 42, 0.9);
 }
-.token-inner { font-size: 0.75rem; font-weight: 950; color: white; text-shadow: 0 1px 2px rgba(0,0,0,0.5); letter-spacing: 1px; }
+.token-img { width: 85%; height: 85%; object-fit: contain; }
 
 .board-center { 
     grid-column: 2 / 11; grid-row: 2 / 11; background: #e9ecef; 

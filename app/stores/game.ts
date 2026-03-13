@@ -9,6 +9,7 @@ export interface Player {
     position: number
     money: number
     properties: string[]
+    token: string
     isBankrupt: boolean
     isInJail: boolean
     jailTurns: number
@@ -76,7 +77,7 @@ export const useGameStore = defineStore('game', {
     getters: {
         currentPlayer: (state): Player => {
             return state.players[state.currentPlayerIndex] || {
-                id: '', name: '...', color: '#ccc', position: 0, money: 0, properties: [], isBankrupt: true, isInJail: false, jailTurns: 0, jailCards: 0
+                id: '', name: '...', color: '#ccc', token: 'lemur', position: 0, money: 0, properties: [], isBankrupt: true, isInJail: false, jailTurns: 0, jailCards: 0
             }
         },
         currentTile: (state): Tile => {
@@ -164,7 +165,7 @@ export const useGameStore = defineStore('game', {
             }
         },
 
-        async createGame(name: string, rId: string) {
+        async createGame(name: string, rId: string, token: string = 'lemur') {
             this.updateServerPort()
             this.roomId = rId.trim().toUpperCase()
             this.myPlayerId = 'p_h_' + Math.random().toString(36).substring(2, 6)
@@ -174,6 +175,7 @@ export const useGameStore = defineStore('game', {
                 id: this.myPlayerId,
                 name: name || 'Hôte',
                 color: colors[0] || '#e74c3c',
+                token: token,
                 position: 0,
                 money: 1500,
                 properties: [],
@@ -186,10 +188,14 @@ export const useGameStore = defineStore('game', {
             this.gameStarted = false
             this.logAction(`${name || 'Hôte'} a créé la salle ${this.roomId}`)
             this.saveSession()
+            
+            const authStore = useAuthStore()
+            await authStore.updateCurrentRoom(this.roomId)
+            
             await this.syncGameState()
         },
 
-        async joinGame(name: string, rId: string) {
+        async joinGame(name: string, rId: string, token: string = 'lemur') {
             this.updateServerPort()
             this.roomId = rId.trim().toUpperCase()
             this.myPlayerId = 'p_g_' + Math.random().toString(36).substring(2, 6)
@@ -219,6 +225,7 @@ export const useGameStore = defineStore('game', {
                 id: this.myPlayerId,
                 name: name || 'Invité',
                 color: colors[(this.players.length + this.pendingPlayers.length) % 8] || '#3498db',
+                token: token,
                 position: 0,
                 money: 1500,
                 properties: [],
@@ -230,6 +237,10 @@ export const useGameStore = defineStore('game', {
             this.isWaitingForApproval = true
             this.logAction(`${name || 'Invité'} attend l'autorisation de rejoindre`)
             this.saveSession()
+            
+            const authStore = useAuthStore()
+            await authStore.updateCurrentRoom(this.roomId)
+
             await this.syncGameState()
         },
 
@@ -892,6 +903,9 @@ export const useGameStore = defineStore('game', {
                     this.myPlayerId = ''
                     this.gameStarted = false
                     localStorage.removeItem('monopoly_session')
+                    
+                    const authStore = useAuthStore()
+                    await authStore.updateCurrentRoom(null)
                 } catch (e) {
                     console.error("Failed to delete room:", e)
                 }
@@ -936,6 +950,10 @@ export const useGameStore = defineStore('game', {
             this.gameStarted = false
             if (typeof window !== 'undefined') {
                 localStorage.removeItem('monopoly_session')
+                
+                const authStore = useAuthStore()
+                await authStore.updateCurrentRoom(null)
+
                 window.location.reload() // Force reload to go back to setup
             }
         }
