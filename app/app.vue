@@ -11,110 +11,95 @@ const email = ref('')
 const password = ref('')
 const isRegistering = ref(false)
 const authError = ref('')
-const selectedToken = ref('lemur')
+const selectedToken = ref('lemur-madagascar')
 const isGuestMode = ref(false)
 
+const selectedTokenName = computed(() => {
+    const token = availableTokens.find(t => t.id === selectedToken.value)
+    return token ? token.name : "Aucun"
+})
+
 const availableTokens = [
-    { id: 'lemur-madagascar', name: 'Lémur', icon: '/images/tokens/lemur-madagascar.svg' },
-    { id: 'chameleon', name: 'Caméléon', icon: '/images/tokens/chameleon.svg' },
-    { id: 'bear', name: 'Ours', icon: '/images/tokens/bear.svg' },
-    { id: 'squid', name: 'Calmar', icon: '/images/tokens/squid.svg' },
-    { id: 'cat', name: 'Chat', icon: '/images/tokens/cat.svg' },
-    { id: 'hyena', name: 'Hyène', icon: '/images/tokens/hyena.svg' },
-    { id: 'fennec', name: 'Fennec', icon: '/images/tokens/fennec.svg' },
-    { id: 'panda-bear-panda', name: 'Panda', icon: '/images/tokens/panda-bear-panda.svg' },
-    { id: 'koala', name: 'Koala', icon: '/images/tokens/koala.svg' },
-    { id: 'guinea-pig', name: 'Cochon d\'inde', icon: '/images/tokens/guinea-pig.svg' },
-    { id: 'mink', name: 'Vison', icon: '/images/tokens/mink.svg' },
-    { id: 'capybara', name: 'Capybara', icon: '/images/tokens/capybara.svg' },
-    { id: 'beaver', name: 'Castor', icon: '/images/tokens/beaver.svg' },
-    { id: 'sloth', name: 'Paresseux', icon: '/images/tokens/sloth.svg' },
-    { id: 'hedgehog', name: 'Hérisson', icon: '/images/tokens/hedgehog.svg' },
-    { id: 'skunk', name: 'Moufette', icon: '/images/tokens/skunk.svg' },
-    { id: 'lion', name: 'Lion', icon: '/images/tokens/lion.svg' },
-    { id: 'kangaroo', name: 'Kangourou', icon: '/images/tokens/kangaroo.svg' },
-    { id: 'mouse', name: 'Souris', icon: '/images/tokens/mouse.svg' },
-    { id: 'platypus', name: 'Ornithorynque', icon: '/images/tokens/platypus.svg' },
-    { id: 'anteater', name: 'Fourmilier', icon: '/images/tokens/anteater.svg' },
-    { id: 'mole', name: 'Taupe', icon: '/images/tokens/mole.svg' },
-    { id: 'tiger', name: 'Tigre', icon: '/images/tokens/tiger.svg' },
-    { id: 'rabbit', name: 'Lapin', icon: '/images/tokens/rabbit.svg' },
-    { id: 'pig', name: 'Cochon', icon: '/images/tokens/pig.svg' },
-    { id: 'squirrel', name: 'Écureuil', icon: '/images/tokens/squirrel.svg' },
-    { id: 'boar', name: 'Sanglier', icon: '/images/tokens/boar.svg' },
-    { id: 'sheep', name: 'Mouton', icon: '/images/tokens/sheep.svg' },
-    { id: 'cow', name: 'Vache', icon: '/images/tokens/cow.svg' },
-    { id: 'seal', name: 'Phoque', icon: '/images/tokens/seal.svg' },
-    { id: 'deer', name: 'Cerf', icon: '/images/tokens/deer.svg' },
-    { id: 'giraffe', name: 'Girafe', icon: '/images/tokens/giraffe.svg' },
-    { id: 'hippopotamus', name: 'Hippo', icon: '/images/tokens/hippopotamus.svg' },
-    { id: 'moose', name: 'Élan', icon: '/images/tokens/moose.svg' },
-    { id: 'goat', name: 'Chèvre', icon: '/images/tokens/goat.svg' },
-    { id: 'bison', name: 'Bison', icon: '/images/tokens/bison.svg' },
-    { id: 'llama', name: 'Llama', icon: '/images/tokens/llama.svg' },
-    { id: 'goat-1', name: 'Chèvre (Bic)', icon: '/images/tokens/goat-1.svg' },
-    { id: 'horse', name: 'Cheval', icon: '/images/tokens/horse.svg' },
-    { id: 'chimpanzee', name: 'Chimpanzé', icon: '/images/tokens/chimpanzee.svg' },
-    { id: 'elephant', name: 'Éléphant', icon: '/images/tokens/elephant.svg' },
-    { id: 'turtle', name: 'Tortue', icon: '/images/tokens/turtle.svg' },
-    { id: 'snake', name: 'Serpent', icon: '/images/tokens/snake.svg' },
-    { id: 'baboon', name: 'Babouin', icon: '/images/tokens/baboon.svg' },
-    { id: 'crocodile', name: 'Croco', icon: '/images/tokens/crocodile.svg' },
-    { id: 'raccoon', name: 'Raton Laveur', icon: '/images/tokens/raccoon.svg' },
-    { id: 'frog', name: 'Grenouille', icon: '/images/tokens/frog.svg' },
-    { id: 'eagle', name: 'Aigle', icon: '/images/tokens/eagle.svg' },
-    { id: 'owl', name: 'Hibou', icon: '/images/tokens/owl.svg' },
-    { id: 'dove', name: 'Colombe', icon: '/images/tokens/dove.svg' },
-    { id: 'penguin-bird', name: 'Manchot', icon: '/images/tokens/penguin-bird.svg' },
-    { id: 'parrot', name: 'Perroquet', icon: '/images/tokens/parrot.svg' },
-    { id: 'ostrich', name: 'Autruche', icon: '/images/tokens/ostrich.svg' },
-    { id: 'pigeon', name: 'Pigeon', icon: '/images/tokens/pigeon.svg' },
-    { id: 'peacock-bird', name: 'Paon', icon: '/images/tokens/peacock-bird.svg' },
-    { id: 'hen', name: 'Poule', icon: '/images/tokens/hen.svg' },
-    { id: 'swan', name: 'Cygne', icon: '/images/tokens/swan.svg' },
-    { id: 'duck', name: 'Canard', icon: '/images/tokens/duck.svg' },
-    { id: 'turkey', name: 'Dindon', icon: '/images/tokens/turkey.svg' },
-    { id: 'sparrow', name: 'Moineau', icon: '/images/tokens/sparrow.svg' },
-    { id: 'stork', name: 'Cigogne', icon: '/images/tokens/stork.svg' },
-    { id: 'toucan', name: 'Toucan', icon: '/images/tokens/toucan.svg' },
-    { id: 'seagull', name: 'Mouette', icon: '/images/tokens/seagull.svg' },
-    { id: 'swallows', name: 'Hirondelle', icon: '/images/tokens/swallows.svg' },
-    { id: 'flamingo', name: 'Flamant Rose', icon: '/images/tokens/flamingo.svg' },
-    { id: 'snail', name: 'Escargot', icon: '/images/tokens/snail.svg' },
-    { id: 'worm', name: 'Ver', icon: '/images/tokens/worm.svg' },
-    { id: 'spider-insect', name: 'Araignée (1)', icon: '/images/tokens/spider-insect.svg' },
-    { id: 'mosquito', name: 'Moustique', icon: '/images/tokens/mosquito.svg' },
-    { id: 'silverfish', "name": "Poisson d'argent", icon: '/images/tokens/silverfish.svg' },
-    { id: 'scorpio-insect', name: 'Scorpion', icon: '/images/tokens/scorpio-insect.svg' },
-    { id: 'bee', name: 'Abeille', icon: '/images/tokens/bee.svg' },
-    { id: 'spider', name: 'Araignée (2)', icon: '/images/tokens/spider.svg' },
-    { id: 'centipede-insect', name: 'Mille-pattes', icon: '/images/tokens/centipede-insect.svg' },
-    { id: 'butterfly', name: 'Papillon (1)', icon: '/images/tokens/butterfly.svg' },
-    { id: 'butterfly-insect', name: 'Papillon (2)', icon: '/images/tokens/butterfly-insect.svg' },
-    { id: 'dragonfly', name: 'Libellule', icon: '/images/tokens/dragonfly.svg' },
-    { id: 'wolf', name: 'Loup', icon: '/images/tokens/wolf.svg' },
-    { id: 'wasp', name: 'Guêpe', icon: '/images/tokens/wasp.svg' },
-    { id: 'fly', name: 'Mouche', icon: '/images/tokens/fly.svg' },
-    { id: 'zander-fish', name: 'Sandre', icon: '/images/tokens/zander-fish.svg' },
-    { id: 'tuna-fish', name: 'Thon', icon: '/images/tokens/tuna-fish.svg' },
-    { id: 'swordfish', name: 'Espadon', icon: '/images/tokens/swordfish.svg' },
-    { id: 'piranha-fish', name: 'Piranha', icon: '/images/tokens/piranha-fish.svg' },
-    { id: 'salmon', name: 'Saumon', icon: '/images/tokens/salmon.svg' },
-    { id: 'goldfish', name: 'Poisson Rouge', icon: '/images/tokens/goldfish.svg' },
-    { id: 'pike-fish', name: 'Brochet', icon: '/images/tokens/pike-fish.svg' },
-    { id: 'globefish', name: 'Poisson Globe', icon: '/images/tokens/globefish.svg' },
-    { id: 'dolphin', name: 'Dauphin', icon: '/images/tokens/dolphin.svg' },
-    { id: 'perch-fish', name: 'Perche', icon: '/images/tokens/perch-fish.svg' },
-    { id: 'moray', name: 'Murène', icon: '/images/tokens/moray.svg' },
-    { id: 'flounder', name: 'Flet', icon: '/images/tokens/flounder.svg' },
     { id: 'angler-fish', name: 'Baudroie', icon: '/images/tokens/angler-fish.svg' },
-    { id: 'orca', name: 'Orque', icon: '/images/tokens/orca.svg' },
+    { id: 'anteater', name: 'Fourmilier', icon: '/images/tokens/anteater.svg' },
+    { id: 'baboon', name: 'Babouin', icon: '/images/tokens/baboon.svg' },
+    { id: 'bear', name: 'Ours', icon: '/images/tokens/bear.svg' },
+    { id: 'beaver', name: 'Castor', icon: '/images/tokens/beaver.svg' },
+    { id: 'bee', name: 'Abeille', icon: '/images/tokens/bee.svg' },
+    { id: 'bison', name: 'Bison', icon: '/images/tokens/bison.svg' },
+    { id: 'boar', name: 'Sanglier', icon: '/images/tokens/boar.svg' },
+    { id: 'butterfly-insect', name: 'Papillon', icon: '/images/tokens/butterfly-insect.svg' },
+    { id: 'butterfly', name: 'Papillon', icon: '/images/tokens/butterfly.svg' },
+    { id: 'capybara', name: 'Capybara', icon: '/images/tokens/capybara.svg' },
+    { id: 'cat', name: 'Chat', icon: '/images/tokens/cat.svg' },
+    { id: 'centipede-insect', name: 'Mille-pattes', icon: '/images/tokens/centipede-insect.svg' },
+    { id: 'chameleon', name: 'Caméléon', icon: '/images/tokens/chameleon.svg' },
+    { id: 'chimpanzee', name: 'Chimpanzé', icon: '/images/tokens/chimpanzee.svg' },
+    { id: 'cow', name: 'Vache', icon: '/images/tokens/cow.svg' },
+    { id: 'crab', name: 'Crabe', icon: '/images/tokens/crab.svg' },
+    { id: 'crocodile', name: 'Crocodie', icon: '/images/tokens/crocodile.svg' },
+    { id: 'deer', name: 'Cerf', icon: '/images/tokens/deer.svg' },
+    { id: 'dolphin', name: 'Dauphin', icon: '/images/tokens/dolphin.svg' },
+    { id: 'dove', name: 'Colombe', icon: '/images/tokens/dove.svg' },
+    { id: 'dragonfly', name: 'Libellule', icon: '/images/tokens/dragonfly.svg' },
+    { id: 'eagle', name: 'Aigle', icon: '/images/tokens/eagle.svg' },
+    { id: 'elephant', name: 'Éléphant', icon: '/images/tokens/elephant.svg' },
+    { id: 'fennec', name: 'Fennec', icon: '/images/tokens/fennec.svg' },
+    { id: 'flounder', name: 'Flet', icon: '/images/tokens/flounder.svg' },
+    { id: 'fly', name: 'Mouche', icon: '/images/tokens/fly.svg' },
     { id: 'fox', name: 'Renard', icon: '/images/tokens/fox.svg' },
-    { id: 'starfish', name: 'Étoile de mer', icon: '/images/tokens/starfish.svg' },
-    { id: 'shark', name: 'Requin', icon: '/images/tokens/shark.svg' },
+    { id: 'frog', name: 'Grenouille', icon: '/images/tokens/frog.svg' },
+    { id: 'goat-1', name: 'Bic', icon: '/images/tokens/goat-1.svg' },
+    { id: 'goat', name: 'Chèvre', icon: '/images/tokens/goat.svg' },
+    { id: 'goldfish', name: 'Poisson Rouge', icon: '/images/tokens/goldfish.svg' },
+    { id: 'guinea-pig', name: "Cochon d'Inde", icon: '/images/tokens/guinea-pig.svg' },
+    { id: 'hedgehog', name: 'Hérisson', icon: '/images/tokens/hedgehog.svg' },
+    { id: 'hippopotamus', name: 'Hippo', icon: '/images/tokens/hippopotamus.svg' },
+    { id: 'horse', name: 'Cheval', icon: '/images/tokens/horse.svg' },
+    { id: 'hyena', name: 'Hyène', icon: '/images/tokens/hyena.svg' },
+    { id: 'kangaroo', name: 'Kangourou', icon: '/images/tokens/kangaroo.svg' },
+    { id: 'koala', name: 'Koala', icon: '/images/tokens/koala.svg' },
+    { id: 'lemur-madagascar', name: 'Lémur', icon: '/images/tokens/lemur-madagascar.svg' },
+    { id: 'lion', name: 'Lion', icon: '/images/tokens/lion.svg' },
+    { id: 'llama', name: 'Llama', icon: '/images/tokens/llama.svg' },
+    { id: 'mink', name: 'Vison', icon: '/images/tokens/mink.svg' },
+    { id: 'mole', name: 'Taupe', icon: '/images/tokens/mole.svg' },
+    { id: 'moray', name: 'Murène', icon: '/images/tokens/moray.svg' },
+    { id: 'mosquito', name: 'Moustique', icon: '/images/tokens/mosquito.svg' },
+    { id: 'mouse', name: 'Souris', icon: '/images/tokens/mouse.svg' },
+    { id: 'orca', name: 'Orque', icon: '/images/tokens/orca.svg' },
+    { id: 'owl', name: 'Hibou', icon: '/images/tokens/owl.svg' },
+    { id: 'panda-bear-panda', name: 'Panda', icon: '/images/tokens/panda-bear-panda.svg' },
+    { id: 'penguin-bird', name: 'Manchot', icon: '/images/tokens/penguin-bird.svg' },
+    { id: 'perch-fish', name: 'Perche', icon: '/images/tokens/perch-fish.svg' },
+    { id: 'pig', name: 'Cochon', icon: '/images/tokens/pig.svg' },
+    { id: 'pike-fish', name: 'Brochet', icon: '/images/tokens/pike-fish.svg' },
+    { id: 'piranha-fish', name: 'Piranha', icon: '/images/tokens/piranha-fish.svg' },
+    { id: 'platypus', name: 'Ornithorynque', icon: '/images/tokens/platypus.svg' },
+    { id: 'rabbit', name: 'Lapin', icon: '/images/tokens/rabbit.svg' },
+    { id: 'raccoon', name: 'Raton Laveur', icon: '/images/tokens/raccoon.svg' },
+    { id: 'salmon', name: 'Saumon', icon: '/images/tokens/salmon.svg' },
+    { id: 'scorpio-insect', name: 'Scorpion', icon: '/images/tokens/scorpio-insect.svg' },
     { id: 'sea-urchin', name: 'Oursin', icon: '/images/tokens/sea-urchin.svg' },
+    { id: 'seal', name: 'Phoque', icon: '/images/tokens/seal.svg' },
+    { id: 'shark', name: 'Requin', icon: '/images/tokens/shark.svg' },
+    { id: 'sheep', name: 'Mouton', icon: '/images/tokens/sheep.svg' },
     { id: 'shrimp-shrimp', name: 'Crevette', icon: '/images/tokens/shrimp-shrimp.svg' },
-    { id: 'crab', name: 'Crabe', icon: '/images/tokens/crab.svg' }
+    { id: 'silverfish', name: "Poisson d'argent", icon: '/images/tokens/silverfish.svg' },
+    { id: 'skunk', name: 'Moufette', icon: '/images/tokens/skunk.svg' },
+    { id: 'sloth', name: 'Paresseux', icon: '/images/tokens/sloth.svg' },
+    { id: 'snake', name: 'Serpent', icon: '/images/tokens/snake.svg' },
+    { id: 'spider', name: 'Araignée', icon: '/images/tokens/spider.svg' },
+    { id: 'squid', name: 'Calmar', icon: '/images/tokens/squid.svg' },
+    { id: 'squirrel', name: 'Écureuil', icon: '/images/tokens/squirrel.svg' },
+    { id: 'starfish', name: 'Étoile de mer', icon: '/images/tokens/starfish.svg' },
+    { id: 'swordfish', name: 'Espadon', icon: '/images/tokens/swordfish.svg' },
+    { id: 'tiger', name: 'Tigre', icon: '/images/tokens/tiger.svg' },
+    { id: 'tuna-fish', name: 'Thon', icon: '/images/tokens/tuna-fish.svg' },
+    { id: 'turtle', name: 'Tortue', icon: '/images/tokens/turtle.svg' },
+    { id: 'wasp', name: 'Guêpe', icon: '/images/tokens/wasp.svg' },
+    { id: 'wolf', name: 'Loup', icon: '/images/tokens/wolf.svg' },
+    { id: 'zander-fish', name: 'Sandre', icon: '/images/tokens/zander-fish.svg' }
 ]
 const roomId = ref('MADA-1')
 const selectedPropertyId = ref<string | null>(null)
@@ -702,12 +687,19 @@ const getOwnerInitials = (tileIdx: number) => {
                                 <!-- Token Selection (Visible for both) -->
                                 <div v-if="!gameStore.roomId" class="token-selector-container">
                                     <div class="form-group token-selector">
-                                        <label>CHOISISSEZ VOTRE PION</label>
+                                        <div class="token-selector-header">
+                                            <label>CHOISISSEZ VOTRE PION</label>
+                                            <div class="selected-token-display">
+                                                <span>{{ selectedTokenName }}</span>
+                                            </div>
+                                        </div>
                                         <div class="token-grid">
                                             <button v-for="t in availableTokens" :key="t.id" 
                                                     class="token-option" :class="{ active: selectedToken === t.id }"
-                                                    @click="selectedToken = t.id" :title="t.name">
-                                                <img :src="t.icon" />
+                                                    @click="selectedToken = t.id">
+                                                <div class="token-preview">
+                                                    <img :src="t.icon" :alt="t.name" />
+                                                </div>
                                             </button>
                                         </div>
                                     </div>
@@ -1797,6 +1789,7 @@ const getOwnerInitials = (tileIdx: number) => {
     transition: all 0.5s cubic-bezier(0.4, 0, 0.2, 1);
     background: rgba(15, 23, 42, 0.85); backdrop-filter: blur(20px);
     max-height: 85vh; display: flex; flex-direction: column; overflow: hidden;
+    overflow-x: hidden;
 }
 /* Expand width if joined in room OR if active rooms list is visible */
 .setup-dialog.is-in-room, .setup-dialog:has(.active-rooms-list) { max-width: 850px; text-align: left; min-width: 400px; }
@@ -1922,21 +1915,48 @@ const getOwnerInitials = (tileIdx: number) => {
 
 /* Token Selector Styles */
 .token-selector { margin-top: 15px; }
+.token-selector-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.selected-token-display { 
+    background: rgba(16, 185, 129, 0.15); border: 1px solid rgba(16, 185, 129, 0.3);
+    padding: 2px 10px; border-radius: 20px; color: #10b981; font-size: 0.75rem; 
+    font-weight: 800; letter-spacing: 0.5px;
+}
 .token-grid { 
-    display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin-top: 10px; 
-    background: rgba(0,0,0,0.2); padding: 10px; border-radius: 12px;
-    max-height: 200px; overflow-y: auto;
+    display: grid; 
+    grid-template-columns: repeat(auto-fill, minmax(60px, 1fr)); 
+    gap: 12px; 
+    background: rgba(0,0,0,0.25); padding: 15px; border-radius: 20px;
+    max-height: 250px; overflow-y: auto;
+    overflow-x: hidden;
+    border: 1px solid rgba(255,255,255,0.03);
+    width: 100%;
+    box-sizing: border-box;
 }
-.token-grid::-webkit-scrollbar { width: 4px; }
+.token-grid::-webkit-scrollbar { width: 5px; }
 .token-grid::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 10px; }
+
 .token-option { 
-    aspect-ratio: 1; padding: 6px; border-radius: 8px; border: 2px solid transparent;
-    background: rgba(255,255,255,0.03); cursor: pointer; transition: 0.2s;
-    display: flex; align-items: center; justify-content: center;
+    aspect-ratio: 1; padding: 2px; border-radius: 12px; border: 2px solid transparent;
+    background: rgba(255,255,255,0.03); cursor: pointer; transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+    display: flex; align-items: center; justify-content: center; outline: none;
 }
-.token-option img { width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.3)); }
-.token-option:hover { background: rgba(255,255,255,0.08); transform: translateY(-2px); }
-.token-option.active { border-color: #10b981; background: rgba(16, 185, 129, 0.15); }
+.token-preview { width: 100%; height: 100%; padding: 6px; display: flex; align-items: center; justify-content: center; }
+.token-option img { width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.3)); transition: 0.3s; }
+.token-option:hover { background: rgba(255,255,255,0.08); transform: scale(1.05); }
+.token-option:hover img { transform: scale(1.1); }
+.token-option.active { border-color: #10b981; background: rgba(16, 185, 129, 0.1); box-shadow: 0 0 15px rgba(16, 185, 129, 0.2); }
+.token-option.active img { transform: scale(1.15); filter: drop-shadow(0 4px 8px rgba(0,0,0,0.4)); }
+
+@media (max-width: 600px) {
+    .token-grid { 
+        grid-template-columns: repeat(auto-fill, minmax(55px, 1fr)); 
+        gap: 8px; 
+        max-height: 220px; 
+        padding: 12px; 
+    }
+    .token-option { border-radius: 12px; }
+    .token-preview { padding: 5px; }
+}
 
 .active-rooms-list { margin-top: 0; text-align: left; }
 .rooms-header { font-weight: 950; font-size: 0.7rem; color: #06b6d4; letter-spacing: 2px; margin-bottom: 12px; }
